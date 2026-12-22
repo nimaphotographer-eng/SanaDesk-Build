@@ -129,6 +129,7 @@ jobs:
           arch: x64
 
       - name: Install Flutter 3.24.5 x64
+        id: flutter
         uses: subosito/flutter-action@v2.12.0
         with:
           channel: stable
@@ -158,28 +159,17 @@ jobs:
       - name: Prepare Flutter Windows engine and SDK patch
         shell: pwsh
         run: |
-          $flutterCommand = $null
-          $flutterRoots = @()
-          if ($env:FLUTTER_ROOT) { $flutterRoots += $env:FLUTTER_ROOT }
-          $flutterCache = Join-Path $env:RUNNER_TOOL_CACHE 'flutter'
-          if (Test-Path $flutterCache) {
-            $flutterBat = Get-ChildItem -Path $flutterCache -Filter 'flutter.bat' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($flutterBat) {
-              $flutterCommand = $flutterBat.FullName
-              $flutterRoots += $flutterBat.Directory.FullName
-              $flutterRoots += (Split-Path -Parent $flutterBat.Directory.FullName)
-            }
+          $flutterRoot = "${{ steps.flutter.outputs['CACHE-PATH'] }}"
+          if (-not $flutterRoot -or -not (Test-Path (Join-Path $flutterRoot 'bin\flutter.bat'))) {
+            throw "Flutter SDK output path is invalid: $flutterRoot"
           }
-          if (-not $flutterCommand) {
-            foreach ($root in $flutterRoots) {
-              $candidate = Join-Path $root 'bin\flutter.bat'
-              if (Test-Path $candidate) { $flutterCommand = $candidate; break }
-            }
-          }
-          if (-not $flutterCommand) { throw "Flutter SDK not found. FLUTTER_ROOT=$env:FLUTTER_ROOT; tool cache=$flutterCache" }
-          $flutterBin = Split-Path -Parent $flutterCommand
+          $flutterCommand = Join-Path $flutterRoot 'bin\flutter.bat'
+          $flutterBin = Join-Path $flutterRoot 'bin'
           $env:Path = "$flutterBin;$env:Path"
           $flutterBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          Write-Host "Using Flutter SDK: $flutterRoot"
+          & $flutterCommand --version
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter version check failed' }
           & $flutterCommand doctor -v
           if ($LASTEXITCODE -ne 0) { throw 'Flutter doctor failed' }
           & $flutterCommand precache --windows
@@ -196,7 +186,6 @@ jobs:
           Push-Location $flutterRoot
           git apply --whitespace=nowarn "$env:GITHUB_WORKSPACE\source\.github\patches\flutter_3.24.4_dropdown_menu_enableFilter.diff"
           Pop-Location
-
       - name: Get locked Flutter packages
         working-directory: source/flutter
         shell: pwsh
