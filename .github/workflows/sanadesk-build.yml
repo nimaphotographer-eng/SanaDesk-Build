@@ -158,13 +158,30 @@ jobs:
       - name: Prepare Flutter Windows engine and SDK patch
         shell: pwsh
         run: |
-          $flutterRoot = $env:FLUTTER_ROOT
-          $flutterBin = Join-Path $flutterRoot 'bin'
-          $flutterCommand = Join-Path $flutterBin 'flutter.bat'
-          if (-not (Test-Path $flutterCommand)) { throw "Flutter not found: $flutterCommand" }
+          $flutterCommand = $null
+          $flutterRoots = @()
+          if ($env:FLUTTER_ROOT) { $flutterRoots += $env:FLUTTER_ROOT }
+          $flutterCache = Join-Path $env:RUNNER_TOOL_CACHE 'flutter'
+          if (Test-Path $flutterCache) {
+            $flutterBat = Get-ChildItem -Path $flutterCache -Filter 'flutter.bat' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($flutterBat) {
+              $flutterCommand = $flutterBat.FullName
+              $flutterRoots += $flutterBat.Directory.FullName
+              $flutterRoots += (Split-Path -Parent $flutterBat.Directory.FullName)
+            }
+          }
+          if (-not $flutterCommand) {
+            foreach ($root in $flutterRoots) {
+              $candidate = Join-Path $root 'bin\flutter.bat'
+              if (Test-Path $candidate) { $flutterCommand = $candidate; break }
+            }
+          }
+          if (-not $flutterCommand) { throw "Flutter SDK not found. FLUTTER_ROOT=$env:FLUTTER_ROOT; tool cache=$flutterCache" }
+          $flutterBin = Split-Path -Parent $flutterCommand
           $env:Path = "$flutterBin;$env:Path"
           $flutterBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           & $flutterCommand doctor -v
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter doctor failed' }
           & $flutterCommand precache --windows
           if ($LASTEXITCODE -ne 0) { throw 'Flutter precache failed' }
           $engineZip = Join-Path $env:RUNNER_TEMP 'windows-x64-release.zip'
