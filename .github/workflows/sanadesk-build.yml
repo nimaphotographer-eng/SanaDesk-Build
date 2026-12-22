@@ -158,10 +158,15 @@ jobs:
       - name: Prepare Flutter Windows engine and SDK patch
         shell: pwsh
         run: |
-          flutter doctor -v
-          flutter precache --windows
-          $flutterCommand = (Get-Command flutter).Source
-          $flutterRoot = Split-Path -Parent (Split-Path -Parent $flutterCommand)
+          $flutterRoot = $env:FLUTTER_ROOT
+          $flutterBin = Join-Path $flutterRoot 'bin'
+          $flutterCommand = Join-Path $flutterBin 'flutter.bat'
+          if (-not (Test-Path $flutterCommand)) { throw "Flutter not found: $flutterCommand" }
+          $env:Path = "$flutterBin;$env:Path"
+          $flutterBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & $flutterCommand doctor -v
+          & $flutterCommand precache --windows
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter precache failed' }
           $engineZip = Join-Path $env:RUNNER_TEMP 'windows-x64-release.zip'
           Invoke-WebRequest -Uri 'https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip' -OutFile $engineZip
           $engineHash = (Get-FileHash $engineZip -Algorithm SHA256).Hash.ToLowerInvariant()
