@@ -2,6 +2,9 @@ name: SanaDesk Windows x64 Build
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -105,15 +108,15 @@ jobs:
           name: sanadesk-bridge
           path: source
 
-      - name: Patch SanaDesk server defaults and Windows product metadata
-        shell: pwsh
-        run: |
-          python scripts\apply_sanadesk_defaults.py source
-
       - name: Install Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Patch SanaDesk server defaults and Windows product metadata
+        shell: pwsh
+        run: |
+          python scripts\apply_sanadesk_defaults.py source
 
       - name: Install LLVM 15.0.6
         uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0
