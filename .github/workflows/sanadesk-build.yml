@@ -1,0 +1,254 @@
+name: SanaDesk Windows x64 Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sanadesk-windows-x64
+  cancel-in-progress: false
+
+env:
+  RUSTDESK_COMMIT: 36e587bdfff4bb1ece3cacb19e60fd0bca86a69c
+  HBB_COMMON_COMMIT: 4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae
+  VCPKG_COMMIT_ID: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+
+jobs:
+  generate-bridge:
+    name: Generate Flutter Rust Bridge
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout SanaDesk build scripts
+        uses: actions/checkout@v4
+
+      - name: Clone pinned RustDesk source
+        shell: bash
+        run: |
+          git clone https://github.com/rustdesk/rustdesk.git source
+          git -C source checkout "$RUSTDESK_COMMIT"
+          git -C source submodule update --init --recursive
+          test "$(git -C source rev-parse HEAD)" = "$RUSTDESK_COMMIT"
+          test "$(git -C source submodule status libs/hbb_common | cut -c2-41)" = "$HBB_COMMON_COMMIT"
+
+      - name: Install system prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake gcc g++ libclang-dev llvm-dev nasm pkg-config
+
+      - name: Install Rust 1.75
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: 1.75
+          targets: x86_64-unknown-linux-gnu
+          components: rustfmt
+
+      - name: Install Flutter 3.22.3 for bridge generation
+        uses: subosito/flutter-action@v2.12.0
+        with:
+          channel: stable
+          flutter-version: 3.22.3
+
+      - name: Generate bridge files
+        working-directory: source
+        shell: bash
+        run: |
+          cargo install cargo-expand --version 1.0.95 --locked
+          cargo install flutter_rust_bridge_codegen --version 1.80.1 --features uuid --locked
+          sed -i 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
+          git apply .github/patches/flutter_3.22_bridge_pubspec.lock.diff
+          cd flutter
+          flutter pub get --enforce-lockfile
+          cd ..
+          "$HOME/.cargo/bin/flutter_rust_bridge_codegen" \
+            --rust-input ./src/flutter_ffi.rs \
+            --dart-output ./flutter/lib/generated_bridge.dart \
+            --c-output ./flutter/macos/Runner/bridge_generated.h
+          cp ./flutter/macos/Runner/bridge_generated.h ./flutter/ios/Runner/bridge_generated.h
+
+      - name: Upload generated bridge
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanadesk-bridge
+          if-no-files-found: error
+          path: |
+            source/src/bridge_generated.rs
+            source/src/bridge_generated.io.rs
+            source/flutter/lib/generated_bridge.dart
+            source/flutter/lib/generated_bridge.freezed.dart
+            source/flutter/macos/Runner/bridge_generated.h
+            source/flutter/ios/Runner/bridge_generated.h
+
+  build-windows-x64:
+    name: Build SanaDesk Windows x64
+    runs-on: windows-2022
+    needs: generate-bridge
+    steps:
+      - name: Checkout SanaDesk build scripts
+        uses: actions/checkout@v4
+
+      - name: Clone pinned RustDesk source
+        shell: pwsh
+        run: |
+          git clone https://github.com/rustdesk/rustdesk.git "$env:GITHUB_WORKSPACE\source"
+          git -C "$env:GITHUB_WORKSPACE\source" checkout "$env:RUSTDESK_COMMIT"
+          git -C "$env:GITHUB_WORKSPACE\source" submodule update --init --recursive
+          $head = git -C "$env:GITHUB_WORKSPACE\source" rev-parse HEAD
+          if ($head.Trim() -ne $env:RUSTDESK_COMMIT) { throw "Unexpected RustDesk commit: $head" }
+          $sub = git -C "$env:GITHUB_WORKSPACE\source" submodule status libs/hbb_common
+          if (-not $sub.Contains($env:HBB_COMMON_COMMIT)) { throw "Unexpected hbb_common submodule: $sub" }
+
+      - name: Download generated bridge
+        uses: actions/download-artifact@v4
+        with:
+          name: sanadesk-bridge
+          path: source
+
+      - name: Patch SanaDesk server defaults and Windows product metadata
+        shell: pwsh
+        run: |
+          python scripts\apply_sanadesk_defaults.py source
+
+      - name: Install Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install LLVM 15.0.6
+        uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0
+        with:
+          version: 15.0.6
+
+      - name: Set up MSVC x64 environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Flutter 3.24.5 x64
+        uses: subosito/flutter-action@v2.12.0
+        with:
+          channel: stable
+          flutter-version: 3.24.5
+          architecture: x64
+
+      - name: Install Rust 1.75
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: 1.75
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt
+
+      - name: Install vcpkg and native dependencies
+        shell: pwsh
+        run: |
+          $vcpkgRoot = Join-Path $env:RUNNER_TEMP 'vcpkg'
+          git clone https://github.com/microsoft/vcpkg.git $vcpkgRoot
+          git -C $vcpkgRoot checkout $env:VCPKG_COMMIT_ID
+          & (Join-Path $vcpkgRoot 'bootstrap-vcpkg.bat') -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg bootstrap failed' }
+          "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VCPKG_DEFAULT_TRIPLET=x64-windows-static" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          & (Join-Path $vcpkgRoot 'vcpkg.exe') install --triplet x64-windows-static --x-manifest-root="$env:GITHUB_WORKSPACE\source" --x-install-root="$vcpkgRoot\installed"
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg dependency installation failed' }
+
+      - name: Prepare Flutter Windows engine and SDK patch
+        shell: pwsh
+        run: |
+          flutter doctor -v
+          flutter precache --windows
+          $flutterCommand = (Get-Command flutter).Source
+          $flutterRoot = Split-Path -Parent (Split-Path -Parent $flutterCommand)
+          $engineZip = Join-Path $env:RUNNER_TEMP 'windows-x64-release.zip'
+          Invoke-WebRequest -Uri 'https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip' -OutFile $engineZip
+          $engineHash = (Get-FileHash $engineZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($engineHash -ne 'ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e') { throw "Flutter engine SHA256 mismatch: $engineHash" }
+          $engineExtract = Join-Path $env:RUNNER_TEMP 'windows-x64-release'
+          Expand-Archive -Path $engineZip -DestinationPath $engineExtract -Force
+          $engineTarget = Join-Path $flutterRoot 'bin\cache\artifacts\engine\windows-x64-release'
+          New-Item -ItemType Directory -Force -Path $engineTarget | Out-Null
+          Copy-Item -Path (Join-Path $engineExtract '*') -Destination $engineTarget -Recurse -Force
+          Push-Location $flutterRoot
+          git apply --whitespace=nowarn "$env:GITHUB_WORKSPACE\source\.github\patches\flutter_3.24.4_dropdown_menu_enableFilter.diff"
+          Pop-Location
+
+      - name: Get locked Flutter packages
+        working-directory: source/flutter
+        shell: pwsh
+        run: |
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { throw 'flutter pub get failed' }
+
+      - name: Build RustDesk Windows client
+        working-directory: source
+        shell: pwsh
+        run: |
+          python build.py --portable --flutter --skip-portable-pack --hwcodec --vram
+          if ($LASTEXITCODE -ne 0) { throw 'RustDesk build.py failed' }
+          $release = Join-Path $env:GITHUB_WORKSPACE 'source\flutter\build\windows\x64\runner\Release'
+          if (-not (Test-Path (Join-Path $release 'rustdesk.exe'))) { throw "Build output missing: $release\rustdesk.exe" }
+          if (Test-Path 'rustdesk') { Remove-Item 'rustdesk' -Recurse -Force }
+          Copy-Item $release 'rustdesk' -Recurse
+
+      - name: Add official virtual display support files
+        working-directory: source
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'usbmmidd_v2.zip'
+          Invoke-WebRequest -Uri 'https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip' -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne '629b51e9944762bae73948171c65d09a79595cf4c771a82ebc003fbba5b24f51') { throw "Virtual display archive SHA256 mismatch: $hash" }
+          $extract = Join-Path $env:RUNNER_TEMP 'usbmmidd_v2'
+          Expand-Archive $zip -DestinationPath $extract -Force
+          Remove-Item (Join-Path $extract 'Win32') -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item (Join-Path $extract 'deviceinstaller64.exe') -Force -ErrorAction SilentlyContinue
+          Remove-Item (Join-Path $extract 'deviceinstaller.exe') -Force -ErrorAction SilentlyContinue
+          Remove-Item (Join-Path $extract 'usbmmidd.bat') -Force -ErrorAction SilentlyContinue
+          Copy-Item $extract 'rustdesk\usbmmidd_v2' -Recurse -Force
+
+      - name: Add official printer support files
+        working-directory: source
+        shell: pwsh
+        run: |
+          $base = 'https://github.com/rustdesk/hbb_common/releases/download/driver'
+          $driver = Join-Path $env:RUNNER_TEMP 'rustdesk_printer_driver_v4-1.4.zip'
+          $adapter = Join-Path $env:RUNNER_TEMP 'printer_driver_adapter.zip'
+          Invoke-WebRequest -Uri "$base/rustdesk_printer_driver_v4-1.4.zip" -OutFile $driver
+          Invoke-WebRequest -Uri "$base/printer_driver_adapter.zip" -OutFile $adapter
+          $driverHash = (Get-FileHash $driver -Algorithm SHA256).Hash.ToLowerInvariant()
+          $adapterHash = (Get-FileHash $adapter -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($driverHash -ne 'c4cf4d3b48c4d9079b243edc43bb1db03b076282bc259c9f49883e9db20fa8b5') { throw "Printer driver SHA256 mismatch: $driverHash" }
+          if ($adapterHash -ne 'e90e5d52c8807b4c6293c78a52479338715e0bf396b1b34802777b8c452e6781') { throw "Printer adapter SHA256 mismatch: $adapterHash" }
+          $driverExtract = Join-Path $env:RUNNER_TEMP 'printer-driver'
+          $adapterExtract = Join-Path $env:RUNNER_TEMP 'printer-adapter'
+          Expand-Archive $driver -DestinationPath $driverExtract -Force
+          Expand-Archive $adapter -DestinationPath $adapterExtract -Force
+          New-Item -ItemType Directory -Force -Path 'rustdesk\drivers' | Out-Null
+          Copy-Item (Join-Path $driverExtract 'rustdesk_printer_driver_v4-1.4') 'rustdesk\drivers\RustDeskPrinterDriver' -Recurse -Force
+          Copy-Item (Join-Path $adapterExtract 'printer_driver_adapter.dll') 'rustdesk\printer_driver_adapter.dll' -Force
+
+      - name: Build self-extracting SanaDesk package
+        working-directory: source
+        shell: pwsh
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r .github\requirements\portable-pack.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Portable packer Python dependencies failed' }
+          Push-Location libs\portable
+          python generate.py -f ..\..\rustdesk\ -e rustdesk.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Portable self-extractor generation failed' }
+          Pop-Location
+          $packer = 'target\release\rustdesk-portable-packer.exe'
+          if (-not (Test-Path $packer)) { throw "Portable packer not found: $packer" }
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\artifacts" | Out-Null
+          Copy-Item $packer "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-1.5.5-x64.exe" -Force
+          Compress-Archive -Path 'rustdesk\*' -DestinationPath "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-1.5.5-x64-Portable.zip" -CompressionLevel Optimal -Force
+          Get-FileHash "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-1.5.5-x64.exe" -Algorithm SHA256 | Format-List | Out-File "$env:GITHUB_WORKSPACE\artifacts\SHA256.txt"
+          Get-FileHash "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-1.5.5-x64-Portable.zip" -Algorithm SHA256 | Format-List | Out-File "$env:GITHUB_WORKSPACE\artifacts\SHA256.txt" -Append
+
+      - name: Upload SanaDesk build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SanaDesk-Windows-x64
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 14
