@@ -742,7 +742,7 @@ checks.update({
     "Flutter Account tab removed": "SettingsTabKey.account" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
     "Flutter Account panel removed": "class _Account" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
     "Flutter shared setting checkbox preserved": "class _Checkbox extends StatefulWidget" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
-    "Flutter login refresh disabled": "if (bind.isDisableAccount()) return;" in read_text("flutter/lib/models/user_model.dart"),
+    "Flutter login refresh disabled": "if (bind.isDisableAccount()) {" in read_text("flutter/lib/models/user_model.dart"),
     "Flutter stale account token cleanup": "await reset();" in read_text("flutter/lib/models/user_model.dart")[read_text("flutter/lib/models/user_model.dart").find("void refreshCurrentUser"):read_text("flutter/lib/models/user_model.dart").find("static Map<String, dynamic>? getLocalUserInfo")],
     "Sciter account startup requests disabled": "if (disable_account) {" in read_text("src/ui/index.tis")[read_text("src/ui/index.tis").find("function refreshCurrentUser()"):read_text("src/ui/index.tis").find("function getHttpHeaders()")],
     "Address book/group tabs require no login": "!(bind.isDisableAb() || bind.isDisableAccount())" in read_text("flutter/lib/models/peer_tab_model.dart") and "!(bind.isDisableGroupPanel() || bind.isDisableAccount())" in read_text("flutter/lib/models/peer_tab_model.dart"),
