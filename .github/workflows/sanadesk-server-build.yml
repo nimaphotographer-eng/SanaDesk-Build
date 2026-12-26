@@ -21,7 +21,7 @@ concurrency:
 env:
   SERVER_COMMIT: 691a45e851f68fd7144d5936990a7f7eab9278b4
   HBB_COMMON_COMMIT: 69cea8dafee147848ae88702029f4bf7df7224c3
-  SANADESK_SERVER_IP: \${{ github.event.inputs.server_ip || '192.168.20.36' }}
+  SANADESK_SERVER_IP: ${{ github.event.inputs.server_ip || '192.168.20.36' }}
 
 jobs:
   build-windows-server:
