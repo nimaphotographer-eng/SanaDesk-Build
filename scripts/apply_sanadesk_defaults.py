@@ -64,6 +64,19 @@ for rel, old, new in (
 ):
     patch(rel, old, new)
 
+# Keep the resource metadata patch in this defaults phase. Branding then validates
+# these final values and only patches the remaining version-resource names.
+patch(
+    "flutter/windows/runner/Runner.rc",
+    r'VALUE "FileDescription", "RustDesk Remote Desktop" "\\0"',
+    r'VALUE "FileDescription", "SanaDesk Remote Desktop" "\\0"',
+)
+patch(
+    "flutter/windows/runner/Runner.rc",
+    r'VALUE "ProductName", "RustDesk" "\\0"',
+    r'VALUE "ProductName", "SanaDesk" "\\0"',
+)
+
 config = (root / "libs/hbb_common/src/config.rs").read_text(encoding="utf-8")
 required = [
     f'"{server_endpoint}"',
