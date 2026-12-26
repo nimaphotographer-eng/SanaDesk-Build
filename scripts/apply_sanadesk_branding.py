@@ -416,26 +416,23 @@ replace_exact("src/platform/windows/verified_update.rs", 'const VERIFIED_UPDATE_
 updater_env = read_text("src/platform/windows/verified_update.rs").replace("RUSTDESK_VERIFIED_", "SANADESK_VERIFIED_")
 write_text("src/platform/windows/verified_update.rs", updater_env)
 
-# Windows executable metadata.
+# Windows executable metadata. FileDescription and ProductName were applied in
+# the defaults phase; validate them here, then patch the remaining resource fields.
+for expected in (
+    r'VALUE "FileDescription", "SanaDesk Remote Desktop" "\\0"',
+    r'VALUE "ProductName", "SanaDesk" "\\0"',
+):
+    if expected not in read_text("flutter/windows/runner/Runner.rc"):
+        raise SystemExit(f"ERROR: Windows metadata was not applied in defaults phase: {expected}")
 replace_exact(
     "flutter/windows/runner/Runner.rc",
-    r'VALUE "FileDescription", "RustDesk Remote Desktop" "\0"',
-    r'VALUE "FileDescription", "SanaDesk Remote Desktop" "\0"',
+    r'VALUE "InternalName", "rustdesk" "\\0"',
+    r'VALUE "InternalName", "SanaDesk" "\\0"',
 )
 replace_exact(
     "flutter/windows/runner/Runner.rc",
-    r'VALUE "InternalName", "rustdesk" "\0"',
-    r'VALUE "InternalName", "SanaDesk" "\0"',
-)
-replace_exact(
-    "flutter/windows/runner/Runner.rc",
-    r'VALUE "OriginalFilename", "rustdesk.exe" "\0"',
-    r'VALUE "OriginalFilename", "SanaDesk.exe" "\0"',
-)
-replace_exact(
-    "flutter/windows/runner/Runner.rc",
-    r'VALUE "ProductName", "RustDesk" "\0"',
-    r'VALUE "ProductName", "SanaDesk" "\0"',
+    r'VALUE "OriginalFilename", "rustdesk.exe" "\\0"',
+    r'VALUE "OriginalFilename", "SanaDesk.exe" "\\0"',
 )
 
 # Windows file properties in Cargo metadata; crate/library names stay internal
