@@ -45,6 +45,7 @@ replace_once("ui/Cargo.toml", 'authors = ["elilchen"]', 'authors = ["SanaDesk"]'
 replace_once("ui/src/main.rs", "use rustdesk_server::{", "use sanadesk_server::{")
 replace_once("Cargo.toml", 'authors = ["rustdesk <info@rustdesk.com>"]', 'authors = ["SanaDesk"]')
 replace_once("ui/html/package.json", '"name": "rustdesk_server"', '"name": "sanadesk-server"')
+replace_once("ui/src/usecase/presenter.rs", 'let mut file = "hbbs.out".to_owned();', 'let mut file = "SanaDesk-ID.out".to_owned();')
 
 replace_once(
     "ui/html/main.js",
