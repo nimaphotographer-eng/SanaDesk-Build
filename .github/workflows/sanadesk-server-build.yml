@@ -116,6 +116,12 @@ jobs:
           @echo off
           setlocal
           cd /d "%~dp0"
+          net session >nul 2>&1
+          if errorlevel 1 (
+            echo Administrator permission is required. Requesting elevation...
+            powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:ComSpec -ArgumentList '/c ""%~f0""' -Verb RunAs"
+            exit /b 5
+          )
           if not exist "nssm.exe" (
             echo Missing nssm.exe. Re-extract the full SanaDesk server package.
             pause
@@ -140,6 +146,12 @@ jobs:
           $stopScript = @'
           @echo off
           setlocal
+          net session >nul 2>&1
+          if errorlevel 1 (
+            echo Administrator permission is required. Requesting elevation...
+            powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:ComSpec -ArgumentList '/c ""%~f0""' -Verb RunAs"
+            exit /b 5
+          )
           sc stop SanaDesk-ID
           timeout /t 2 /nobreak >nul
           sc stop SanaDesk-Relay
