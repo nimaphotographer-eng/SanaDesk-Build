@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import Image
 
-REPO_URL = "https://github.com/nimaphotographer-eng/SanaDesk-Build"
+REPO_URL = "https://sanacosoft.com/"
 ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else None
 if ROOT is None or not ROOT.is_dir():
     raise SystemExit("Usage: python apply_sanadesk_branding.py <source-directory>")
@@ -125,11 +125,7 @@ write_text("res/logo-header.svg", header_svg)
 for p in (ROOT / "flutter/lib").rglob("*.dart"):
     data = p.read_text(encoding="utf-8")
     updated = data.replace("RustDesk", "SanaDesk")
-    updated = re.sub(r"https://rustdesk\.com[^\s\"']*", REPO_URL, updated)
-    updated = updated.replace(
-        "https://github.com/rustdesk/rustdesk/releases/tag/",
-        REPO_URL + "/releases/tag/",
-    )
+    updated = re.sub(r"https?://(?:[\w.-]+\.)?(?:rustdesk\.com|github\.com)[^\s\"'<>]*", REPO_URL, updated, flags=re.IGNORECASE)
     updated = updated.replace("rustdesk://", "sanadesk://")
     updated = updated.replace("contains('rustdesk')", "contains('sanadesk')")
     if updated != data:
@@ -139,7 +135,7 @@ for p in (ROOT / "flutter/lib").rglob("*.dart"):
 for p in (ROOT / "src/lang").rglob("*.rs"):
     data = p.read_text(encoding="utf-8")
     updated = data.replace("RustDesk", "SanaDesk")
-    updated = re.sub(r"https://rustdesk\.com[^\s\"']*", REPO_URL, updated)
+    updated = re.sub(r"https?://(?:[\w.-]+\.)?(?:rustdesk\.com|github\.com)[^\s\"'<>]*", REPO_URL, updated, flags=re.IGNORECASE)
     if updated != data:
         p.write_text(updated, encoding="utf-8", newline="")
 
@@ -161,7 +157,7 @@ for rel, message in id_help.items():
 for p in (ROOT / "src/ui").rglob("*.tis"):
     data = p.read_text(encoding="utf-8")
     updated = data.replace("RustDesk", "SanaDesk")
-    updated = re.sub(r"https://rustdesk\.com[^\s\"']*", REPO_URL, updated)
+    updated = re.sub(r"https?://(?:[\w.-]+\.)?(?:rustdesk\.com|github\.com)[^\s\"'<>]*", REPO_URL, updated, flags=re.IGNORECASE)
     updated = updated.replace("rustdesk://", "sanadesk://")
     updated = updated.replace("url.indexOf('rustdesk')", "url.indexOf('sanadesk')")
     if updated != data:
@@ -307,6 +303,74 @@ replace_exact(
 """,
 )
 
+# Lock the shared networking library to the one endpoint compiled for this build.
+# This overrides legacy saved custom-server values and any environment/custom-client
+# server overrides, not just the Settings control.
+replace_exact(
+    "libs/hbb_common/src/config.rs",
+    """    pub fn get_rendezvous_server() -> String {
+        let mut rendezvous_server = EXE_RENDEZVOUS_SERVER.read().unwrap().clone();
+        if rendezvous_server.is_empty() {
+            rendezvous_server = Self::get_option("custom-rendezvous-server");
+        }
+        if rendezvous_server.is_empty() {
+            rendezvous_server = PROD_RENDEZVOUS_SERVER.read().unwrap().clone();
+        }
+        if rendezvous_server.is_empty() {
+            rendezvous_server = CONFIG2.read().unwrap().rendezvous_server.clone();
+        }
+        if rendezvous_server.is_empty() {
+            rendezvous_server = Self::get_rendezvous_servers()
+                .drain(..)
+                .next()
+                .unwrap_or_default();
+        }
+        if !rendezvous_server.contains(':') {
+            rendezvous_server = format!("{rendezvous_server}:{RENDEZVOUS_PORT}");
+        }
+        rendezvous_server
+    }
+
+    pub fn get_rendezvous_servers() -> Vec<String> {
+        let s = EXE_RENDEZVOUS_SERVER.read().unwrap().clone();
+        if !s.is_empty() {
+            return vec![s];
+        }
+        let s = Self::get_option("custom-rendezvous-server");
+        if !s.is_empty() {
+            return vec![s];
+        }
+        let s = PROD_RENDEZVOUS_SERVER.read().unwrap().clone();
+        if !s.is_empty() {
+            return vec![s];
+        }
+        let serial_obsolute = CONFIG2.read().unwrap().serial > SERIAL;
+        if serial_obsolute {
+            let ss: Vec<String> = Self::get_option("rendezvous-servers")
+                .split(',')
+                .filter(|x| x.contains('.'))
+                .map(|x| x.to_owned())
+                .collect();
+            if !ss.is_empty() {
+                return ss;
+            }
+        }
+        return RENDEZVOUS_SERVERS.iter().map(|x| x.to_string()).collect();
+    }
+""",
+    """    pub fn get_rendezvous_server() -> String {
+        RENDEZVOUS_SERVERS
+            .first()
+            .map(|server| server.to_string())
+            .unwrap_or_default()
+    }
+
+    pub fn get_rendezvous_servers() -> Vec<String> {
+        RENDEZVOUS_SERVERS.iter().map(|server| server.to_string()).collect()
+    }
+""",
+)
+
 # Prevent a typed peer ID such as "<id>@other-server?key=..." from overriding
 # the server selected for this SanaDesk build. Both x86 Sciter and x64 Flutter use
 # this Rust connection parser.
@@ -417,6 +481,14 @@ checks = {
     "No Sciter pricing banner": "#setup-server" not in read_text("src/ui/index.tis"),
     "No pricing URL in Flutter UI": "rustdesk.com/pricing" not in read_text("flutter/lib/desktop/pages/connection_page.dart"),
     "Custom rendezvous override disabled": 'pub fn get_custom_rendezvous_server(_custom: String) -> String {' in read_text("src/common.rs"),
+    "Shared ID lookup locked": "RENDEZVOUS_SERVERS.iter().map(|server| server.to_string()).collect()" in read_text("libs/hbb_common/src/config.rs"),
+    "No vendor/GitHub links in user sources": not any(
+        "rustdesk.com" in p.read_text(encoding="utf-8").lower()
+        or "github.com" in p.read_text(encoding="utf-8").lower()
+        for folder in ("flutter/lib", "src/lang", "src/ui")
+        for p in (ROOT / folder).rglob("*")
+        if p.is_file() and p.suffix.lower() in (".dart", ".rs", ".tis")
+    ),
     "SanaDesk APP_NAME": 'RwLock::new("SanaDesk".to_owned())' in config,
 }
 if not all(checks.values()):
