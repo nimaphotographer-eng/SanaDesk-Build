@@ -349,7 +349,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $driverPath = 'rustdesk\drivers'
           if (Test-Path -LiteralPath $driverPath) { Remove-Item -LiteralPath $driverPath -Recurse -Force }
-          if (Test-Path -LiteralPath 'rustdesk\\printer_driver_adapter.dll') { Remove-Item -LiteralPath 'rustdesk\\printer_driver_adapter.dll' -Force }
       - name: Prepare Windows packer manifest
         working-directory: source
         shell: bash
@@ -394,7 +393,7 @@ jobs:
               $reader.Dispose()
             }
           }
-          foreach ($pe in @('rustdesk\SanaDesk.exe', 'rustdesk\flutter_windows.dll', 'rustdesk\SanaDeskCore.dll', 'rustdesk\dylib_virtual_display.dll', 'rustdesk\WindowInjection.dll', 'rustdesk\printer_driver_adapter.dll', $packer)) { Assert-X64Pe $pe }
+          foreach ($pe in @('rustdesk\SanaDesk.exe', 'rustdesk\flutter_windows.dll', 'rustdesk\SanaDeskCore.dll', 'rustdesk\dylib_virtual_display.dll', 'rustdesk\WindowInjection.dll', $packer)) { Assert-X64Pe $pe }
           $versionInfo = (Get-Item 'rustdesk\SanaDesk.exe').VersionInfo
           if ($versionInfo.ProductName -ne 'SanaDesk') { throw "Wrong Windows ProductName: $($versionInfo.ProductName)" }
           if ($versionInfo.FileDescription -ne 'SanaDesk Remote Desktop') { throw "Wrong Windows FileDescription: $($versionInfo.FileDescription)" }
