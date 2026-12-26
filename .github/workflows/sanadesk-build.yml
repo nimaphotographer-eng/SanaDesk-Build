@@ -2,9 +2,15 @@ name: SanaDesk Windows x64 Build
 
 on:
   workflow_dispatch:
+    inputs:
+      server_ip:
+        description: 'SanaDesk test/final server IP or hostname'
+        required: true
+        default: '192.168.20.36'
   push:
     branches:
       - main
+      - branding/sanadesk-full-branding
 
 permissions:
   contents: read
@@ -17,6 +23,7 @@ env:
   RUSTDESK_COMMIT: 36e587bdfff4bb1ece3cacb19e60fd0bca86a69c
   HBB_COMMON_COMMIT: 4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae
   VCPKG_COMMIT_ID: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+  SANADESK_SERVER_IP: ${{ github.event.inputs.server_ip || '192.168.20.36' }}
 
 jobs:
   generate-bridge:
@@ -86,7 +93,7 @@ jobs:
             source/flutter/ios/Runner/bridge_generated.h
 
   build-topmost-window:
-    name: Build RustDesk temporary topmost-window helper
+    name: Build SanaDesk temporary window helper
     runs-on: windows-2022
     steps:
       - name: Add MSBuild to PATH
@@ -167,6 +174,15 @@ jobs:
           $ErrorActionPreference = 'Stop'
           python scripts\apply_sanadesk_defaults.py source
           if ($LASTEXITCODE -ne 0) { throw 'SanaDesk source defaults patch failed' }
+
+      - name: Apply SanaDesk branding, UI lock and supplied icons
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install Pillow==11.1.0
+          if ($LASTEXITCODE -ne 0) { throw 'Pillow install failed' }
+          python scripts\apply_sanadesk_branding.py source
+          if ($LASTEXITCODE -ne 0) { throw 'SanaDesk branding patch failed' }
 
       - name: Install LLVM 15.0.6
         uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0
@@ -280,7 +296,7 @@ jobs:
           flutter pub get --enforce-lockfile
           if ($LASTEXITCODE -ne 0) { throw 'flutter pub get failed' }
 
-      - name: Build RustDesk Windows client
+      - name: Build SanaDesk Windows client
         working-directory: source
         shell: pwsh
         run: |
@@ -288,10 +304,10 @@ jobs:
           python build.py --portable --flutter --skip-portable-pack --hwcodec --vram
           if ($LASTEXITCODE -ne 0) { throw 'RustDesk build.py failed' }
           $release = Join-Path $env:GITHUB_WORKSPACE 'source\flutter\build\windows\x64\runner\Release'
-          if (-not (Test-Path (Join-Path $release 'rustdesk.exe'))) { throw "Build output missing: $release\rustdesk.exe" }
+          if (-not (Test-Path (Join-Path $release 'SanaDesk.exe'))) { throw "Build output missing: $release\SanaDesk.exe" }
           if (Test-Path 'rustdesk') { Remove-Item 'rustdesk' -Recurse -Force }
           Copy-Item $release 'rustdesk' -Recurse
-          $required = @('rustdesk\rustdesk.exe', 'rustdesk\flutter_windows.dll', 'rustdesk\dylib_virtual_display.dll', 'rustdesk\data\icudtl.dat')
+          $required = @('rustdesk\SanaDesk.exe', 'rustdesk\flutter_windows.dll', 'rustdesk\SanaDeskCore.dll', 'rustdesk\dylib_virtual_display.dll', 'rustdesk\data\icudtl.dat')
           $missing = @($required | Where-Object { -not (Test-Path -LiteralPath $_) })
           if ($missing.Count -gt 0) { throw ('Required Windows runtime files are missing: ' + ($missing -join ', ')) }
       - name: Download official temporary topmost-window helper
@@ -353,9 +369,9 @@ jobs:
           if (-not (Test-Path -LiteralPath $driverSource -PathType Container)) { throw "Printer driver folder not found: $driverSource" }
           if (-not (Test-Path -LiteralPath $adapterSource -PathType Leaf)) { throw "Printer adapter DLL not found: $adapterSource" }
           New-Item -ItemType Directory -Force -Path 'rustdesk\drivers' | Out-Null
-          Copy-Item -LiteralPath $driverSource -Destination 'rustdesk\drivers\RustDeskPrinterDriver' -Recurse -Force
+          Copy-Item -LiteralPath $driverSource -Destination 'rustdesk\drivers\SanaDeskPrinterDriver' -Recurse -Force
           Copy-Item -LiteralPath $adapterSource -Destination 'rustdesk\printer_driver_adapter.dll' -Force
-          if (-not (Get-ChildItem -LiteralPath 'rustdesk\drivers\RustDeskPrinterDriver' -Recurse -File | Select-Object -First 1)) { throw 'Printer driver payload is empty' }
+          if (-not (Get-ChildItem -LiteralPath 'rustdesk\drivers\SanaDeskPrinterDriver' -Recurse -File | Select-Object -First 1)) { throw 'Printer driver payload is empty' }
           if ((Get-Item 'rustdesk\printer_driver_adapter.dll').Length -lt 4096) { throw 'Printer adapter DLL is unexpectedly small' }
       - name: Prepare Windows packer manifest
         working-directory: source
@@ -371,7 +387,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Portable packer Python dependencies failed' }
           Push-Location libs\portable
           try {
-            python generate.py -f ..\..\rustdesk\ -o . -e ..\..\rustdesk\rustdesk.exe
+            python generate.py -f ..\..\rustdesk\ -o . -e ..\..\rustdesk\SanaDesk.exe
             if ($LASTEXITCODE -ne 0) { throw 'Portable self-extractor generation failed' }
           } finally {
             Pop-Location
@@ -401,22 +417,29 @@ jobs:
               $reader.Dispose()
             }
           }
-          foreach ($pe in @('rustdesk\rustdesk.exe', 'rustdesk\flutter_windows.dll', 'rustdesk\dylib_virtual_display.dll', 'rustdesk\WindowInjection.dll', 'rustdesk\printer_driver_adapter.dll', $packer)) { Assert-X64Pe $pe }
-          $versionInfo = (Get-Item 'rustdesk\rustdesk.exe').VersionInfo
+          foreach ($pe in @('rustdesk\SanaDesk.exe', 'rustdesk\flutter_windows.dll', 'rustdesk\SanaDeskCore.dll', 'rustdesk\dylib_virtual_display.dll', 'rustdesk\WindowInjection.dll', 'rustdesk\printer_driver_adapter.dll', $packer)) { Assert-X64Pe $pe }
+          $versionInfo = (Get-Item 'rustdesk\SanaDesk.exe').VersionInfo
           if ($versionInfo.ProductName -ne 'SanaDesk') { throw "Wrong Windows ProductName: $($versionInfo.ProductName)" }
           if ($versionInfo.FileDescription -ne 'SanaDesk Remote Desktop') { throw "Wrong Windows FileDescription: $($versionInfo.FileDescription)" }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $archive = [System.IO.Compression.ZipFile]::OpenRead($portableZip)
           try {
             $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace([char]92, '/') })
-            foreach ($requiredEntry in @('rustdesk.exe', 'WindowInjection.dll', 'flutter_windows.dll', 'dylib_virtual_display.dll', 'data/icudtl.dat', 'printer_driver_adapter.dll')) {
+            foreach ($requiredEntry in @('SanaDesk.exe', 'SanaDeskCore.dll', 'WindowInjection.dll', 'flutter_windows.dll', 'dylib_virtual_display.dll', 'data/icudtl.dat', 'printer_driver_adapter.dll')) {
               if ($entries -notcontains $requiredEntry) { throw "Portable ZIP is missing required file: $requiredEntry" }
             }
             if (-not ($entries | Where-Object { $_ -like 'usbmmidd_v2/*' })) { throw 'Portable ZIP is missing the usbmmidd_v2 virtual display support folder' }
-            if (-not ($entries | Where-Object { $_ -like 'drivers/RustDeskPrinterDriver/*' })) { throw 'Portable ZIP is missing RustDesk printer driver payload' }
+            if (-not ($entries | Where-Object { $_ -like 'drivers/SanaDeskPrinterDriver/*' })) { throw 'Portable ZIP is missing SanaDesk printer driver payload' }
           } finally {
             $archive.Dispose()
           }
+          @(
+            'Product: SanaDesk'
+            'Architecture: x64 / x86_64-pc-windows-msvc'
+            "Server ID: ${env:SANADESK_SERVER_IP}:9950"
+            'Relay port: 9951'
+            'Public key: O6BC7iQktLTrYsCQlYx4l5AcDtYfl3gHrzFByjRDzC4='
+          ) | Set-Content -LiteralPath "$env:GITHUB_WORKSPACE\artifacts\BUILD_INFO.txt" -Encoding utf8
           Get-FileHash $installerPath -Algorithm SHA256 | Format-List | Out-File "$env:GITHUB_WORKSPACE\artifacts\SHA256.txt"
           Get-FileHash $portableZip -Algorithm SHA256 | Format-List | Out-File "$env:GITHUB_WORKSPACE\artifacts\SHA256.txt" -Append
       - name: Upload SanaDesk build artifacts
