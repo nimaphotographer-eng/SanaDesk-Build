@@ -135,12 +135,26 @@ for p in (ROOT / "flutter/lib").rglob("*.dart"):
     if updated != data:
         p.write_text(updated, encoding="utf-8", newline="")
 
-# Replace old app name in every bundled Sciter translation and UI message.
+# Replace old app name and upstream web links in every bundled translation.
 for p in (ROOT / "src/lang").rglob("*.rs"):
     data = p.read_text(encoding="utf-8")
     updated = data.replace("RustDesk", "SanaDesk")
+    updated = re.sub(r"https://rustdesk\\.com[^\\s\\\"']*", REPO_URL, updated)
     if updated != data:
         p.write_text(updated, encoding="utf-8", newline="")
+
+# Remove the cross-server ID syntax from the visible English and Persian help text.
+id_help = {
+    "src/lang/en.rs": "Enter the SanaDesk ID of the remote device. Add /r to the end of the ID to force relay on the first connection.",
+    "src/lang/fa.rs": "شناسه SanaDesk دستگاه مقصد را وارد کنید. برای اجبار استفاده از Relay در اولین اتصال، ‎/r را در انتهای شناسه قرار دهید.",
+}
+id_help_pattern = re.compile(r'\\("id_input_tip",\\s*"(?:(?:\\\\.)|[^"\\\\])*"\\),')
+for rel, message in id_help.items():
+    text = read_text(rel)
+    text, count = id_help_pattern.subn('("id_input_tip", ' + repr(message) + ')', text, count=1)
+    if count != 1:
+        raise SystemExit(f"ERROR: could not safely replace the ID hint in {rel}")
+    write_text(rel, text)
 
 # Sciter UI (x86 / Windows 7): text, help links, website and URI scheme.
 for p in (ROOT / "src/ui").rglob("*.tis"):
@@ -196,6 +210,23 @@ replace_exact(
     "DynamicLibrary.open('librustdesk.dll')",
     "DynamicLibrary.open('SanaDeskCore.dll')",
 )
+
+# Prevent a typed peer ID such as "<id>@other-server?key=..." from overriding
+# the server selected for this SanaDesk build. Both x86 Sciter and x64 Flutter use
+# this Rust connection parser.
+replace_exact("src/client.rs", "        let mut id = id;\n        if id.contains(\"@\") {\n            let mut v = id.split(\"@\");\n            let raw_id: &str = v.next().unwrap_or_default();\n            let mut server_key = v.next().unwrap_or_default().split('?');\n            let server = server_key.next().unwrap_or_default();\n            let args = server_key.next().unwrap_or_default();\n            let key = if server == PUBLIC_SERVER {\n                config::RS_PUB_KEY.to_owned()\n            } else {\n                let mut args_map: HashMap<String, &str> = HashMap::new();\n                for arg in args.split('&') {\n                    if let Some(kv) = arg.find('=') {\n                        let k = arg[0..kv].to_lowercase();\n                        let v = &arg[kv + 1..];\n                        args_map.insert(k, v);\n                    }\n                }\n                let key = args_map.remove(\"key\").unwrap_or_default();\n                key.to_owned()\n            };\n\n            // here we can check <id>/r@server\n            let real_id = crate::ui_interface::handle_relay_id(raw_id).to_string();\n            if real_id != raw_id {\n                force_relay = true;\n            }\n            self.other_server = Some((real_id.clone(), server.to_owned(), key));\n            id = format!(\"{real_id}@{server}\");\n        } else {\n            let real_id = crate::ui_interface::handle_relay_id(&id);\n            if real_id != id {\n                force_relay = true;\n                id = real_id.to_owned();\n            }\n        }\n", "        let mut id = id;\n        // Every SanaDesk build is bound to the rendezvous/relay endpoint compiled\n        // into it. Ignore optional \"<id>@<server>?key=...\" routing supplied by a peer ID.\n        self.other_server = None;\n        let real_id = crate::ui_interface::handle_relay_id(&id);\n        if real_id != id {\n            force_relay = true;\n            id = real_id.to_owned();\n        }\n")
+
+# Rename user-visible startup error text, auxiliary filename generation, privacy process
+# name, and verified-update temporary prefix. ABI function names remain internal.
+replace_exact("flutter/windows/runner/main.cpp", 'std::cout << "Failed to load librustdesk.dll." << std::endl;', 'std::cout << "Failed to load SanaDeskCore.dll." << std::endl;')
+replace_exact("flutter/windows/runner/main.cpp", 'std::cout << "Failed to get rustdesk_core_main." << std::endl;', 'std::cout << "Failed to initialize SanaDesk core." << std::endl;')
+replace_exact("src/naming.rs", 'println!("rustdesk-custom_serverd-{}.exe", name)', 'println!("sanadesk-custom_serverd-{}.exe", name)')
+replace_exact("src/privacy_mode/win_topmost_window.rs", 'pub const WIN_TOPMOST_INJECTED_PROCESS_EXE: &\\'static str = "RuntimeBroker_rustdesk.exe";', 'pub const WIN_TOPMOST_INJECTED_PROCESS_EXE: &\\'static str = "RuntimeBroker_sanadesk.exe";')
+replace_exact("src/privacy_mode/win_topmost_window.rs", 'pub(super) const PRIVACY_WINDOW_CLASS: &\\'static str = "RustDeskPrivacyWindowClass";', 'pub(super) const PRIVACY_WINDOW_CLASS: &\\'static str = "SanaDeskPrivacyWindowClass";')
+replace_exact("src/privacy_mode/win_topmost_window.rs", 'pub(super) const PRIVACY_WINDOW_NAME: &\\'static str = "RustDeskPrivacyWindow";', 'pub(super) const PRIVACY_WINDOW_NAME: &\\'static str = "SanaDeskPrivacyWindow";')
+replace_exact("src/platform/windows/verified_update.rs", 'const VERIFIED_UPDATE_FILE_PREFIX: &str = "rustdesk-verified-";', 'const VERIFIED_UPDATE_FILE_PREFIX: &str = "sanadesk-verified-";')
+const updaterEnv = read_text("src/platform/windows/verified_update.rs").replaceAll("RUSTDESK_VERIFIED_", "SANADESK_VERIFIED_");
+write_text("src/platform/windows/verified_update.rs", updaterEnv)
 
 # Windows executable metadata.
 replace_exact(
