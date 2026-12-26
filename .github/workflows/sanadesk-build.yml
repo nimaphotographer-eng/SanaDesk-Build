@@ -301,17 +301,19 @@ jobs:
           Invoke-WebRequest -Uri 'https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip' -OutFile $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($hash -ne '629b51e9944762bae73948171c65d09a79595cf4c771a82ebc003fbba5b24f51') { throw "Virtual display archive SHA256 mismatch: $hash" }
-          $extract = Join-Path $env:RUNNER_TEMP 'usbmmidd_v2'
-          if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }
-          Expand-Archive $zip -DestinationPath $extract -Force
-          Remove-Item (Join-Path $extract 'Win32') -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-Item (Join-Path $extract 'deviceinstaller64.exe') -Force -ErrorAction SilentlyContinue
-          Remove-Item (Join-Path $extract 'deviceinstaller.exe') -Force -ErrorAction SilentlyContinue
-          Remove-Item (Join-Path $extract 'usbmmidd.bat') -Force -ErrorAction SilentlyContinue
-          $displayDest = Join-Path $env:GITHUB_WORKSPACE 'source\rustdesk\usbmmidd_v2'
-          New-Item -ItemType Directory -Force -Path $displayDest | Out-Null
-          Get-ChildItem -LiteralPath $extract -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $displayDest -Recurse -Force }
-          if (-not (Get-ChildItem -LiteralPath $displayDest -Recurse -File | Select-Object -First 1)) { throw 'Virtual display support archive extracted no files' }
+          $sourceRoot = Join-Path $env:GITHUB_WORKSPACE 'source'
+          $extract = Join-Path $sourceRoot 'usbmmidd_v2'
+          if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
+          Expand-Archive -Path $zip -DestinationPath $sourceRoot -Force
+          if (-not (Test-Path -LiteralPath $extract)) { throw 'Expected usbmmidd_v2 folder was not found after extraction' }
+          Remove-Item -LiteralPath (Join-Path $extract 'Win32') -Recurse -Force
+          Remove-Item -LiteralPath (Join-Path $extract 'deviceinstaller64.exe') -Force
+          Remove-Item -LiteralPath (Join-Path $extract 'deviceinstaller.exe') -Force
+          Remove-Item -LiteralPath (Join-Path $extract 'usbmmidd.bat') -Force
+          Move-Item -LiteralPath $extract -Destination (Join-Path $sourceRoot 'rustdesk') -Force
+          $displayDest = Join-Path $sourceRoot 'rustdesk\usbmmidd_v2'
+          if (-not (Test-Path -LiteralPath $displayDest)) { throw 'Virtual display files were not moved beside rustdesk.exe' }
+          if (-not (Get-ChildItem -LiteralPath $displayDest -Recurse -File | Select-Object -First 1)) { throw 'Virtual display support folder is empty' }
       - name: Add official printer support files
         working-directory: source
         shell: pwsh
@@ -366,6 +368,7 @@ jobs:
           try {
             $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace([char]92, '/') })
             foreach ($requiredEntry in @('rustdesk.exe', 'WindowInjection.dll', 'flutter_windows.dll', 'dylib_virtual_display.dll', 'data/icudtl.dat', 'printer_driver_adapter.dll')) {
+            if (-not ($entries | Where-Object { $_ -like 'usbmmidd_v2/*' })) { throw 'Portable ZIP is missing the usbmmidd_v2 virtual display support folder' }
               if ($entries -notcontains $requiredEntry) { throw "Portable ZIP is missing required file: $requiredEntry" }
             }
           } finally {
