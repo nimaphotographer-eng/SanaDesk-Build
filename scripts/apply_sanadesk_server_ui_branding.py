@@ -39,7 +39,6 @@ replace_once(
     '"$RESOURCE/bin/.env",\n          "$RESOURCE/logs/*"',
     '"$RESOURCE/.env",\n          "$RESOURCE/logs/*"',
 )
-replace_once("ui/Cargo.toml", 'name = "rustdesk_server"', 'name = "sanadesk_server"')
 replace_once("ui/Cargo.toml", 'description = "rustdesk server gui"', 'description = "SanaDesk server desktop manager"')
 replace_once("ui/html/package.json", '"name": "rustdesk_server"', '"name": "sanadesk-server"')
 
