@@ -74,6 +74,9 @@ jobs:
         working-directory: server-source
         run: |
           $ErrorActionPreference = 'Stop'
+          # Use the dynamic MSVC runtime for host procedural macros (SQLx).
+          # Avoid loading a statically linked proc-macro DLL into rustc.
+          $env:RUSTFLAGS = '-C target-feature=-crt-static'
           cargo build --locked --release --bins --target=x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw 'SanaDesk server compilation failed' }
           $release = Join-Path $env:GITHUB_WORKSPACE 'server-source\target\x86_64-pc-windows-msvc\release'
