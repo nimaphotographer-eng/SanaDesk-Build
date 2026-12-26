@@ -139,7 +139,7 @@ for p in (ROOT / "flutter/lib").rglob("*.dart"):
 for p in (ROOT / "src/lang").rglob("*.rs"):
     data = p.read_text(encoding="utf-8")
     updated = data.replace("RustDesk", "SanaDesk")
-    updated = re.sub(r"https://rustdesk\\.com[^\\s\\\"']*", REPO_URL, updated)
+    updated = re.sub(r"https://rustdesk\.com[^\s\"']*", REPO_URL, updated)
     if updated != data:
         p.write_text(updated, encoding="utf-8", newline="")
 
@@ -148,10 +148,11 @@ id_help = {
     "src/lang/en.rs": "Enter the SanaDesk ID of the remote device. Add /r to the end of the ID to force relay on the first connection.",
     "src/lang/fa.rs": "شناسه SanaDesk دستگاه مقصد را وارد کنید. برای اجبار استفاده از Relay در اولین اتصال، ‎/r را در انتهای شناسه قرار دهید.",
 }
-id_help_pattern = re.compile(r'\\("id_input_tip",\\s*"(?:(?:\\\\.)|[^"\\\\])*"\\),')
+id_help_pattern = re.compile(r'\("id_input_tip",\s*"(?:(?:\\.)|[^"\\])*"\),')
 for rel, message in id_help.items():
     text = read_text(rel)
-    text, count = id_help_pattern.subn('("id_input_tip", ' + repr(message) + ')', text, count=1)
+    safe_message = message.replace("\\", "\\\\").replace('"', '\\"')
+    text, count = id_help_pattern.subn('("id_input_tip", "' + safe_message + '"),', text, count=1)
     if count != 1:
         raise SystemExit(f"ERROR: could not safely replace the ID hint in {rel}")
     write_text(rel, text)
@@ -221,12 +222,12 @@ replace_exact("src/client.rs", "        let mut id = id;\n        if id.contains
 replace_exact("flutter/windows/runner/main.cpp", 'std::cout << "Failed to load librustdesk.dll." << std::endl;', 'std::cout << "Failed to load SanaDeskCore.dll." << std::endl;')
 replace_exact("flutter/windows/runner/main.cpp", 'std::cout << "Failed to get rustdesk_core_main." << std::endl;', 'std::cout << "Failed to initialize SanaDesk core." << std::endl;')
 replace_exact("src/naming.rs", 'println!("rustdesk-custom_serverd-{}.exe", name)', 'println!("sanadesk-custom_serverd-{}.exe", name)')
-replace_exact("src/privacy_mode/win_topmost_window.rs", 'pub const WIN_TOPMOST_INJECTED_PROCESS_EXE: &\\'static str = "RuntimeBroker_rustdesk.exe";', 'pub const WIN_TOPMOST_INJECTED_PROCESS_EXE: &\\'static str = "RuntimeBroker_sanadesk.exe";')
-replace_exact("src/privacy_mode/win_topmost_window.rs", 'pub(super) const PRIVACY_WINDOW_CLASS: &\\'static str = "RustDeskPrivacyWindowClass";', 'pub(super) const PRIVACY_WINDOW_CLASS: &\\'static str = "SanaDeskPrivacyWindowClass";')
-replace_exact("src/privacy_mode/win_topmost_window.rs", 'pub(super) const PRIVACY_WINDOW_NAME: &\\'static str = "RustDeskPrivacyWindow";', 'pub(super) const PRIVACY_WINDOW_NAME: &\\'static str = "SanaDeskPrivacyWindow";')
+replace_exact("src/privacy_mode/win_topmost_window.rs", "pub const WIN_TOPMOST_INJECTED_PROCESS_EXE: &'static str = \"RuntimeBroker_rustdesk.exe\";", "pub const WIN_TOPMOST_INJECTED_PROCESS_EXE: &'static str = \"RuntimeBroker_sanadesk.exe\";")
+replace_exact("src/privacy_mode/win_topmost_window.rs", "pub(super) const PRIVACY_WINDOW_CLASS: &'static str = \"RustDeskPrivacyWindowClass\";", "pub(super) const PRIVACY_WINDOW_CLASS: &'static str = \"SanaDeskPrivacyWindowClass\";")
+replace_exact("src/privacy_mode/win_topmost_window.rs", "pub(super) const PRIVACY_WINDOW_NAME: &'static str = \"RustDeskPrivacyWindow\";", "pub(super) const PRIVACY_WINDOW_NAME: &'static str = \"SanaDeskPrivacyWindow\";")
 replace_exact("src/platform/windows/verified_update.rs", 'const VERIFIED_UPDATE_FILE_PREFIX: &str = "rustdesk-verified-";', 'const VERIFIED_UPDATE_FILE_PREFIX: &str = "sanadesk-verified-";')
-const updaterEnv = read_text("src/platform/windows/verified_update.rs").replaceAll("RUSTDESK_VERIFIED_", "SANADESK_VERIFIED_");
-write_text("src/platform/windows/verified_update.rs", updaterEnv)
+updater_env = read_text("src/platform/windows/verified_update.rs").replace("RUSTDESK_VERIFIED_", "SANADESK_VERIFIED_")
+write_text("src/platform/windows/verified_update.rs", updater_env)
 
 # Windows executable metadata.
 replace_exact(
