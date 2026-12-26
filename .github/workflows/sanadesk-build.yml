@@ -347,7 +347,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $driverPath = 'rustdesk\\drivers'
+          $driverPath = 'rustdesk\drivers'
           if (Test-Path -LiteralPath $driverPath) { Remove-Item -LiteralPath $driverPath -Recurse -Force }
           if (Test-Path -LiteralPath 'rustdesk\\printer_driver_adapter.dll') { Remove-Item -LiteralPath 'rustdesk\\printer_driver_adapter.dll' -Force }
       - name: Prepare Windows packer manifest
