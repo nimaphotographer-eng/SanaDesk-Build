@@ -318,23 +318,32 @@ jobs:
         working-directory: source
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $base = 'https://github.com/rustdesk/hbb_common/releases/download/driver'
           $driver = Join-Path $env:RUNNER_TEMP 'rustdesk_printer_driver_v4-1.4.zip'
           $adapter = Join-Path $env:RUNNER_TEMP 'printer_driver_adapter.zip'
           Invoke-WebRequest -Uri "$base/rustdesk_printer_driver_v4-1.4.zip" -OutFile $driver
           Invoke-WebRequest -Uri "$base/printer_driver_adapter.zip" -OutFile $adapter
+          foreach ($file in @($driver, $adapter)) { if (-not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -lt 1024) { throw "Printer package missing or invalid: $file" } }
           $driverHash = (Get-FileHash $driver -Algorithm SHA256).Hash.ToLowerInvariant()
           $adapterHash = (Get-FileHash $adapter -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($driverHash -ne 'c4cf4d3b48c4d9079b243edc43bb1db03b076282bc259c9f49883e9db20fa8b5') { throw "Printer driver SHA256 mismatch: $driverHash" }
           if ($adapterHash -ne 'e90e5d52c8807b4c6293c78a52479338715e0bf396b1b34802777b8c452e6781') { throw "Printer adapter SHA256 mismatch: $adapterHash" }
           $driverExtract = Join-Path $env:RUNNER_TEMP 'printer-driver'
           $adapterExtract = Join-Path $env:RUNNER_TEMP 'printer-adapter'
+          if (Test-Path $driverExtract) { Remove-Item $driverExtract -Recurse -Force }
+          if (Test-Path $adapterExtract) { Remove-Item $adapterExtract -Recurse -Force }
           Expand-Archive $driver -DestinationPath $driverExtract -Force
           Expand-Archive $adapter -DestinationPath $adapterExtract -Force
+          $driverSource = Join-Path $driverExtract 'rustdesk_printer_driver_v4-1.4'
+          $adapterSource = Join-Path $adapterExtract 'printer_driver_adapter.dll'
+          if (-not (Test-Path -LiteralPath $driverSource -PathType Container)) { throw "Printer driver folder not found: $driverSource" }
+          if (-not (Test-Path -LiteralPath $adapterSource -PathType Leaf)) { throw "Printer adapter DLL not found: $adapterSource" }
           New-Item -ItemType Directory -Force -Path 'rustdesk\drivers' | Out-Null
-          Copy-Item (Join-Path $driverExtract 'rustdesk_printer_driver_v4-1.4') 'rustdesk\drivers\RustDeskPrinterDriver' -Recurse -Force
-          Copy-Item (Join-Path $adapterExtract 'printer_driver_adapter.dll') 'rustdesk\printer_driver_adapter.dll' -Force
-
+          Copy-Item -LiteralPath $driverSource -Destination 'rustdesk\drivers\RustDeskPrinterDriver' -Recurse -Force
+          Copy-Item -LiteralPath $adapterSource -Destination 'rustdesk\printer_driver_adapter.dll' -Force
+          if (-not (Get-ChildItem -LiteralPath 'rustdesk\drivers\RustDeskPrinterDriver' -Recurse -File | Select-Object -First 1)) { throw 'Printer driver payload is empty' }
+          if ((Get-Item 'rustdesk\printer_driver_adapter.dll').Length -lt 4096) { throw 'Printer adapter DLL is unexpectedly small' }
       - name: Prepare Windows packer manifest
         working-directory: source
         shell: bash
@@ -355,22 +364,43 @@ jobs:
             Pop-Location
           }
           $packer = 'target\release\rustdesk-portable-packer.exe'
-          if (-not (Test-Path $packer)) { throw "Portable packer not found: $packer" }
+          if (-not (Test-Path -LiteralPath $packer)) { throw "Portable packer not found: $packer" }
           New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\artifacts" | Out-Null
           $installerPath = "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-1.5.5-x64.exe"
           $portableZip = "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-1.5.5-x64-Portable.zip"
           Copy-Item $packer $installerPath -Force
           Compress-Archive -Path 'rustdesk\*' -DestinationPath $portableZip -CompressionLevel Optimal -Force
-          if (-not (Test-Path $installerPath) -or (Get-Item $installerPath).Length -lt 1048576) { throw 'Self-extracting SanaDesk executable is missing or unexpectedly small' }
-          if (-not (Test-Path $portableZip) -or (Get-Item $portableZip).Length -lt 1048576) { throw 'SanaDesk portable ZIP is missing or unexpectedly small' }
+          foreach ($file in @($installerPath, $portableZip)) { if (-not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -lt 1048576) { throw "Package output missing or unexpectedly small: $file" } }
+          function Assert-X64Pe([string]$Path) {
+            if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Expected PE file not found: $Path" }
+            $stream = [System.IO.File]::OpenRead($Path)
+            $reader = [System.IO.BinaryReader]::new($stream)
+            try {
+              if ($reader.ReadUInt16() -ne 0x5A4D) { throw "Invalid DOS/PE signature: $Path" }
+              $stream.Position = 0x3C
+              $peOffset = $reader.ReadInt32()
+              if ($peOffset -lt 64 -or $peOffset -gt ($stream.Length - 6)) { throw "Invalid PE header offset: $Path" }
+              $stream.Position = $peOffset
+              if ($reader.ReadUInt32() -ne 0x00004550) { throw "Invalid PE signature: $Path" }
+              $machine = $reader.ReadUInt16()
+              if ($machine -ne 0x8664) { throw ("Expected x64 PE (0x8664), got 0x{0:X4}: {1}" -f $machine, $Path) }
+            } finally {
+              $reader.Dispose()
+            }
+          }
+          foreach ($pe in @('rustdesk\rustdesk.exe', 'rustdesk\flutter_windows.dll', 'rustdesk\dylib_virtual_display.dll', 'rustdesk\WindowInjection.dll', 'rustdesk\printer_driver_adapter.dll', $packer)) { Assert-X64Pe $pe }
+          $versionInfo = (Get-Item 'rustdesk\rustdesk.exe').VersionInfo
+          if ($versionInfo.ProductName -ne 'SanaDesk') { throw "Wrong Windows ProductName: $($versionInfo.ProductName)" }
+          if ($versionInfo.FileDescription -ne 'SanaDesk Remote Desktop') { throw "Wrong Windows FileDescription: $($versionInfo.FileDescription)" }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $archive = [System.IO.Compression.ZipFile]::OpenRead($portableZip)
           try {
             $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace([char]92, '/') })
             foreach ($requiredEntry in @('rustdesk.exe', 'WindowInjection.dll', 'flutter_windows.dll', 'dylib_virtual_display.dll', 'data/icudtl.dat', 'printer_driver_adapter.dll')) {
-            if (-not ($entries | Where-Object { $_ -like 'usbmmidd_v2/*' })) { throw 'Portable ZIP is missing the usbmmidd_v2 virtual display support folder' }
               if ($entries -notcontains $requiredEntry) { throw "Portable ZIP is missing required file: $requiredEntry" }
             }
+            if (-not ($entries | Where-Object { $_ -like 'usbmmidd_v2/*' })) { throw 'Portable ZIP is missing the usbmmidd_v2 virtual display support folder' }
+            if (-not ($entries | Where-Object { $_ -like 'drivers/RustDeskPrinterDriver/*' })) { throw 'Portable ZIP is missing RustDesk printer driver payload' }
           } finally {
             $archive.Dispose()
           }
