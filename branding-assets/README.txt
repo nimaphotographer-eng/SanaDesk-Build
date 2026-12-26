@@ -1,0 +1,1 @@
+SanaDesk supplied app icon, 256x256 RGBA PNG encoded as base64 for reproducible Windows builds. Source artwork was prepared from the user's uploaded logo; the CI branding script expands it into all required Windows/Flutter icon formats.
