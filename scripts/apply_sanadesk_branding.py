@@ -175,6 +175,95 @@ service_control = service_control.replace(
 )
 write_text("flutter/windows/runner/service_control.h", service_control)
 
+# Remove the upstream "set up your own server" upsell and pricing link entirely.
+# The build already includes the configured SanaDesk server; the status UI must not
+# invite users to buy or configure another provider's service.
+connection_page = read_text("flutter/lib/desktop/pages/connection_page.dart")
+connection_page = connection_page.replace("import 'package:url_launcher/url_launcher_string.dart';\n", "")
+connection_page = connection_page.replace("  final _svcIsUsingPublicServer = true.obs;\n", "")
+guide_method = """  void onUsePublicServerGuide() {
+    const url = "https://rustdesk.com/pricing";
+    canLaunchUrlString(url).then((can) {
+      if (can) {
+        launchUrlString(url);
+      }
+    });
+  }
+
+"""
+if connection_page.count(guide_method) != 1:
+    raise SystemExit("ERROR: expected one server pricing guide method in Flutter UI")
+connection_page = connection_page.replace(guide_method, "", 1)
+
+guide_widget = """    setupServerWidget() => Flexible(
+          child: Offstage(
+            offstage: !(!_svcStopped.value &&
+                stateGlobal.svcStatus.value == SvcStatus.ready &&
+                _svcIsUsingPublicServer.value),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Text(', ', style: TextStyle(fontSize: em)),
+                Flexible(
+                  child: InkWell(
+                    onTap: onUsePublicServerGuide,
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            translate('setup_server_tip'),
+                            style: TextStyle(
+                                decoration: TextDecoration.underline,
+                                fontSize: em),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              ],
+            ),
+          ),
+        );
+
+"""
+if connection_page.count(guide_widget) != 1:
+    raise SystemExit("ERROR: expected one setup-server promotion widget in Flutter UI")
+connection_page = connection_page.replace(guide_widget, "", 1)
+connection_page = connection_page.replace("            // ready && public\n            // No need to show the guide if is custom client.\n            if (!isIncomingOnly) setupServerWidget(),\n", "")
+connection_page = connection_page.replace(
+    "    _svcIsUsingPublicServer.value = await bind.mainIsUsingPublicServer();\n", ""
+)
+if "setupServerWidget" in connection_page or "onUsePublicServerGuide" in connection_page or "rustdesk.com/pricing" in connection_page:
+    raise SystemExit("ERROR: Flutter pricing promotion remains after removal")
+write_text("flutter/lib/desktop/pages/connection_page.dart", connection_page)
+
+# The Windows 7 Sciter client has the equivalent inline status upsell.
+replace_exact(
+    "src/ui/index.tis",
+    """        if (!handler.using_public_server()) return translate('Ready');
+        return <span>{translate("Ready")}, <span .link #setup-server>{translate("setup_server_tip")}</span></span>;
+""",
+    """        return translate('Ready');
+""",
+)
+replace_exact(
+    "src/ui/index.tis",
+    """    event click $(#setup-server) () {
+        handler.open_url("https://github.com/nimaphotographer-eng/SanaDesk-Build");
+    }
+""",
+    "",
+)
+
+# Remove the unused promotional translation entry from all locales so its text is
+# not bundled into the application resources.
+for p in (ROOT / "src/lang").rglob("*.rs"):
+    data = p.read_text(encoding="utf-8")
+    updated = re.sub(r'^\\s*\\("setup_server_tip",.*\\n', "", data, flags=re.MULTILINE)
+    if updated != data:
+        p.write_text(updated, encoding="utf-8", newline="")
+
 # Hide server selection controls in both client interfaces. This hides only the
 # end-user UI; changing SANADESK_SERVER_IP and rebuilding remains supported.
 replace_exact(
