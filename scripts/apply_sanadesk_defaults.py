@@ -1,40 +1,23 @@
 #!/usr/bin/env python3
-"""Apply SanaDesk's server and branding defaults to the pinned RustDesk source."""
-from pathlib import Path
+"""Apply SanaDesk's server/key/port and Windows product defaults to a pinned source tree."""
+from __future__ import annotations
+
+import os
+import re
 import sys
+from pathlib import Path
 
 if len(sys.argv) != 2:
-    raise SystemExit("Usage: python apply_sanadesk_defaults.py <rustdesk-source-directory>")
+    raise SystemExit("Usage: python apply_sanadesk_defaults.py <source-directory>")
 root = Path(sys.argv[1]).resolve()
 
-changes = [
-    (
-        Path("libs/hbb_common/src/config.rs"),
-        'pub const RENDEZVOUS_SERVERS: &[&str] = &["rs-ny.rustdesk.com"];',
-        'pub const RENDEZVOUS_SERVERS: &[&str] = &["192.168.20.36:9950"];',
-    ),
-    (
-        Path("libs/hbb_common/src/config.rs"),
-        'pub const RS_PUB_KEY: &str = "OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=";',
-        'pub const RS_PUB_KEY: &str = "O6BC7iQktLTrYsCQlYx4l5AcDtYfl3gHrzFByjRDzC4=";',
-    ),
-    (Path("libs/hbb_common/src/config.rs"), "pub const RENDEZVOUS_PORT: i32 = 21116;", "pub const RENDEZVOUS_PORT: i32 = 9950;"),
-    (Path("libs/hbb_common/src/config.rs"), "pub const RELAY_PORT: i32 = 21117;", "pub const RELAY_PORT: i32 = 9951;"),
-    (Path("libs/hbb_common/src/config.rs"), "pub const WS_RENDEZVOUS_PORT: i32 = 21118;", "pub const WS_RENDEZVOUS_PORT: i32 = 9952;"),
-    (Path("libs/hbb_common/src/config.rs"), "pub const WS_RELAY_PORT: i32 = 21119;", "pub const WS_RELAY_PORT: i32 = 9953;"),
-    (
-        Path("libs/hbb_common/src/config.rs"),
-        'pub static ref APP_NAME: RwLock<String> = RwLock::new("RustDesk".to_owned());',
-        'pub static ref APP_NAME: RwLock<String> = RwLock::new("SanaDesk".to_owned());',
-    ),
-    (Path("flutter/windows/runner/Runner.rc"), 'VALUE "FileDescription", "RustDesk Remote Desktop" "\\0"', 'VALUE "FileDescription", "SanaDesk Remote Desktop" "\\0"'),
-    (Path("flutter/windows/runner/Runner.rc"), 'VALUE "ProductName", "RustDesk" "\\0"', 'VALUE "ProductName", "SanaDesk" "\\0"'),
-    (Path("libs/portable/Cargo.toml"), 'description = "RustDesk Remote Desktop"', 'description = "SanaDesk Remote Desktop"'),
-    (Path("libs/portable/Cargo.toml"), 'ProductName = "RustDesk"', 'ProductName = "SanaDesk"'),
-    (Path("libs/portable/Cargo.toml"), 'FileDescription = "RustDesk Remote Desktop"', 'FileDescription = "SanaDesk Remote Desktop"'),
-]
+server_host = os.environ.get("SANADESK_SERVER_IP", "192.168.20.36").strip()
+if not server_host or len(server_host) > 253 or not re.fullmatch(r"[A-Za-z0-9.-]+", server_host):
+    raise SystemExit(f"Invalid SANADESK_SERVER_IP: {server_host!r}")
+server_endpoint = f"{server_host}:9950"
+public_key = "O6BC7iQktLTrYsCQlYx4l5AcDtYfl3gHrzFByjRDzC4="
 
-for rel, old, new in changes:
+def patch(rel: str, old: str, new: str) -> None:
     path = root / rel
     if not path.is_file():
         raise SystemExit(f"ERROR: required source file not found: {path}")
@@ -45,11 +28,55 @@ for rel, old, new in changes:
     path.write_text(data.replace(old, new, 1), encoding="utf-8", newline="")
     print(f"PATCHED: {rel}")
 
-# Guard against silently leaving the upstream defaults in the relevant files.
+patch(
+    "libs/hbb_common/src/config.rs",
+    'pub const RENDEZVOUS_SERVERS: &[&str] = &["rs-ny.rustdesk.com"];',
+    f'pub const RENDEZVOUS_SERVERS: &[&str] = &["{server_endpoint}"];',
+)
+patch(
+    "libs/hbb_common/src/config.rs",
+    'pub const RS_PUB_KEY: &str = "OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=";',
+    f'pub const RS_PUB_KEY: &str = "{public_key}";',
+)
+for name, old_port, new_port in (
+    ("RENDEZVOUS_PORT", 21116, 9950),
+    ("RELAY_PORT", 21117, 9951),
+    ("WS_RENDEZVOUS_PORT", 21118, 9952),
+    ("WS_RELAY_PORT", 21119, 9953),
+):
+    patch(
+        "libs/hbb_common/src/config.rs",
+        f"pub const {name}: i32 = {old_port};",
+        f"pub const {name}: i32 = {new_port};",
+    )
+patch(
+    "libs/hbb_common/src/config.rs",
+    'pub static ref APP_NAME: RwLock<String> = RwLock::new("RustDesk".to_owned());',
+    'pub static ref APP_NAME: RwLock<String> = RwLock::new("SanaDesk".to_owned());',
+)
+patch(
+    "flutter/windows/runner/Runner.rc",
+    r'VALUE "FileDescription", "RustDesk Remote Desktop" "\0"',
+    r'VALUE "FileDescription", "SanaDesk Remote Desktop" "\0"',
+)
+patch(
+    "flutter/windows/runner/Runner.rc",
+    r'VALUE "ProductName", "RustDesk" "\0"',
+    r'VALUE "ProductName", "SanaDesk" "\0"',
+)
+for rel, old, new in (
+    ("Cargo.toml", 'ProductName = "RustDesk"', 'ProductName = "SanaDesk"'),
+    ("Cargo.toml", 'FileDescription = "RustDesk Remote Desktop"', 'FileDescription = "SanaDesk Remote Desktop"'),
+    ("libs/portable/Cargo.toml", 'description = "RustDesk Remote Desktop"', 'description = "SanaDesk Remote Desktop"'),
+    ("libs/portable/Cargo.toml", 'ProductName = "RustDesk"', 'ProductName = "SanaDesk"'),
+    ("libs/portable/Cargo.toml", 'FileDescription = "RustDesk Remote Desktop"', 'FileDescription = "SanaDesk Remote Desktop"'),
+):
+    patch(rel, old, new)
+
 config = (root / "libs/hbb_common/src/config.rs").read_text(encoding="utf-8")
 required = [
-    '"192.168.20.36:9950"',
-    '"O6BC7iQktLTrYsCQlYx4l5AcDtYfl3gHrzFByjRDzC4="',
+    f'"{server_endpoint}"',
+    f'"{public_key}"',
     "RENDEZVOUS_PORT: i32 = 9950",
     "RELAY_PORT: i32 = 9951",
     "WS_RENDEZVOUS_PORT: i32 = 9952",
@@ -58,5 +85,6 @@ required = [
 ]
 missing = [item for item in required if item not in config]
 if missing:
-    raise SystemExit("ERROR: post-patch validation failed: " + "; ".join(missing))
-print("SUCCESS: SanaDesk server, key, ports and product defaults verified.")
+    raise SystemExit("ERROR: SanaDesk post-patch validation failed: " + "; ".join(missing))
+print(f"SUCCESS: SanaDesk defaults verified; test server={server_endpoint}, relay port=9951.")
+print("The public key is embedded in the client defaults; the private server key is never copied.")
