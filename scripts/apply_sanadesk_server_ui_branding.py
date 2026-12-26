@@ -296,7 +296,7 @@ for old, new in nsi_map.items():
     nsi = nsi.replace(old, new)
 write(nsi_path, nsi)
 
-replace_once("src/main.rs", "'RustDesk software'", "'SanaDesk software'")
+replace_once("src/main.rs", "RustDesk software", "SanaDesk software")
 replace_once("src/main.rs", '"RustDesk ID/Rendezvous Server"', '"SanaDesk ID/Rendezvous Server"')
 replace_once("src/hbbr.rs", '"RustDesk Relay Server"', '"SanaDesk Relay Server"')
 replace_once("src/hbbr.rs", '"Purslane Ltd. <info@rustdesk.com>"', '"SanaDesk"')
