@@ -175,11 +175,6 @@ jobs:
           if (!(Test-Path -LiteralPath $nssmSource)) { throw 'Pinned x64 NSSM executable was not found' }
           Copy-Item -LiteralPath $nssmSource -Destination (Join-Path $out 'service\nssm.exe') -Force
 
-          @(
-            '# SanaDesk server environment settings'
-            'RUST_LOG=info'
-          ) | Set-Content -LiteralPath (Join-Path $out '.env') -Encoding ascii
-
           $iconBytes = [Convert]::FromBase64String((Get-Content -LiteralPath 'branding-assets\SanaDesk-Icon-384.png.b64' -Raw).Trim())
           [System.IO.File]::WriteAllBytes((Join-Path $out 'SanaDesk-Icon.png'), $iconBytes)
 
