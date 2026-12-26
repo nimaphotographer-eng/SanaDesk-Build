@@ -646,6 +646,36 @@ for p in (ROOT / "src/lang").rglob("*.rs"):
     if updated != data:
         p.write_text(updated, encoding="utf-8", newline="")
 
+# Remove stale account tokens from profiles created by older SanaDesk/RustDesk builds.
+# This also ensures startup cannot silently call an account API using a saved token.
+replace_exact(
+    "flutter/lib/models/user_model.dart",
+    """  void refreshCurrentUser() async {
+    if (bind.isDisableAccount()) return;
+""",
+    """  void refreshCurrentUser() async {
+    if (bind.isDisableAccount()) {
+      await reset();
+      return;
+    }
+""",
+)
+replace_exact(
+    "src/ui/index.tis",
+    """function refreshCurrentUser() {
+    var token = handler.get_local_option("access_token");
+""",
+    """function refreshCurrentUser() {
+    if (disable_account) {
+        handler.set_local_option("access_token", "");
+        handler.set_local_option("user_info", "");
+        handler.set_local_option("selected-tags", "");
+        return;
+    }
+    var token = handler.get_local_option("access_token");
+""",
+)
+
 # The old footer helper must no longer render or open the vendor/powered-by link.
 replace_exact(
     "flutter/lib/common.dart",
@@ -713,6 +743,8 @@ checks.update({
     "Flutter Account panel removed": "class _Account" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
     "Flutter shared setting checkbox preserved": "class _Checkbox extends StatefulWidget" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
     "Flutter login refresh disabled": "if (bind.isDisableAccount()) return;" in read_text("flutter/lib/models/user_model.dart"),
+    "Flutter stale account token cleanup": "await reset();" in read_text("flutter/lib/models/user_model.dart")[read_text("flutter/lib/models/user_model.dart").find("void refreshCurrentUser"):read_text("flutter/lib/models/user_model.dart").find("static Map<String, dynamic>? getLocalUserInfo")],
+    "Sciter account startup requests disabled": "if (disable_account) {" in read_text("src/ui/index.tis")[read_text("src/ui/index.tis").find("function refreshCurrentUser()"):read_text("src/ui/index.tis").find("function getHttpHeaders()")],
     "Address book/group tabs require no login": "!(bind.isDisableAb() || bind.isDisableAccount())" in read_text("flutter/lib/models/peer_tab_model.dart") and "!(bind.isDisableGroupPanel() || bind.isDisableAccount())" in read_text("flutter/lib/models/peer_tab_model.dart"),
     "Connection notes gated with account disabled": "if (isDefaultConn && !bind.isDisableAccount())" in read_text("flutter/lib/common/widgets/toolbar.dart"),
     "Flutter Home Powered-by link removed": "loadPowered(context)" not in read_text("flutter/lib/desktop/pages/desktop_home_page.dart"),
