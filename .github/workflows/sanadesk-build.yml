@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: sanadesk-windows-x64
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   RUSTDESK_COMMIT: 36e587bdfff4bb1ece3cacb19e60fd0bca86a69c
