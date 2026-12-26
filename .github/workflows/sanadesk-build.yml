@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: sanadesk-windows-x64
+  group: sanadesk-windows-x64-audited
   cancel-in-progress: true
 
 env:
