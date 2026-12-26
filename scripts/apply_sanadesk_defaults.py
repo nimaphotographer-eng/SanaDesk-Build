@@ -61,4 +61,7 @@ required = [
 missing = [item for item in required if item not in config]
 if missing:
     raise SystemExit("ERROR: post-patch validation failed: " + "; ".join(missing))
+root_cargo = (root / "Cargo.toml").read_text(encoding="utf-8")
+if 'ProductName = "SanaDesk"' not in root_cargo or 'FileDescription = "SanaDesk Remote Desktop"' not in root_cargo:
+    raise SystemExit("ERROR: root RustDesk executable branding was not applied.")
 print("SUCCESS: SanaDesk server, key, ports and product defaults verified.")
