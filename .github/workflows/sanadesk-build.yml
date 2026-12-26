@@ -48,7 +48,7 @@ jobs:
           components: rustfmt
 
       - name: Install Flutter 3.22.3 for bridge generation
-        uses: subosito/flutter-action@v2.12.0
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
         with:
           channel: stable
           flutter-version: 3.22.3
@@ -130,7 +130,7 @@ jobs:
 
       - name: Install Flutter 3.24.5 x64
         id: flutter
-        uses: subosito/flutter-action@v2.12.0
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
         with:
           channel: stable
           flutter-version: 3.24.5
