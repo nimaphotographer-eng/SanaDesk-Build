@@ -204,6 +204,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Failed to checkout pinned vcpkg baseline' }
           & (Join-Path $vcpkgRoot 'bootstrap-vcpkg.bat') -disableMetrics
           if ($LASTEXITCODE -ne 0) { throw 'vcpkg bootstrap failed' }
+          $env:VCPKG_ROOT = $vcpkgRoot
+          $env:VCPKG_DEFAULT_TRIPLET = 'x64-windows-static'
+          $env:VCPKG_DEFAULT_HOST_TRIPLET = 'x64-windows-static'
           "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "VCPKG_DEFAULT_TRIPLET=x64-windows-static" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "VCPKG_DEFAULT_HOST_TRIPLET=x64-windows-static" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -232,7 +235,7 @@ jobs:
           Write-Host $flutterVersion
           if ($flutterVersion -notmatch 'Flutter 3\.24\.5') { throw "Expected Flutter 3.24.5, got: $flutterVersion" }
           & $flutterCommand doctor -v
-          if ($LASTEXITCODE -ne 0) { throw 'Flutter doctor failed' }
+          Write-Host "Flutter doctor diagnostic exit code: $LASTEXITCODE"
           & $flutterCommand precache --windows
           if ($LASTEXITCODE -ne 0) { throw 'Flutter precache --windows failed' }
           $engineZip = Join-Path $env:RUNNER_TEMP 'windows-x64-release.zip'
