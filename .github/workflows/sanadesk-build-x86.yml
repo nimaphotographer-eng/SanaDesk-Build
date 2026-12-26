@@ -1,0 +1,289 @@
+name: SanaDesk Windows x86 (Windows 7 legacy)
+
+on:
+  push:
+    branches:
+      - build/sanadesk-windows-x86-sciter
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sanadesk-windows-x86-sciter
+  cancel-in-progress: true
+
+env:
+  RUSTDESK_COMMIT: 36e587bdfff4bb1ece3cacb19e60fd0bca86a69c
+  HBB_COMMON_COMMIT: 4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae
+  VCPKG_COMMIT_ID: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+  X86_TARGET: i686-pc-windows-msvc
+  SCITER_X86_COMMIT: 674e07d3066ca9a92ced3816203ab6b652629d1e
+
+jobs:
+  build-windows-x86:
+    name: Build SanaDesk Windows x86 with Sciter
+    runs-on: windows-2022
+    timeout-minutes: 360
+    steps:
+      - name: Checkout SanaDesk build scripts
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Clone pinned RustDesk source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path $env:GITHUB_WORKSPACE 'source'
+          git clone https://github.com/rustdesk/rustdesk.git $source
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to clone RustDesk source' }
+          git -C $source checkout $env:RUSTDESK_COMMIT
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to checkout pinned RustDesk source' }
+          git -C $source submodule update --init --recursive
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to initialize RustDesk submodules' }
+          $head = (git -C $source rev-parse HEAD).Trim()
+          if ($head -ne $env:RUSTDESK_COMMIT) { throw "Unexpected RustDesk commit: $head" }
+          $sub = (git -C $source submodule status libs/hbb_common).Trim()
+          if (-not $sub.Contains($env:HBB_COMMON_COMMIT)) { throw "Unexpected hbb_common submodule: $sub" }
+          $subStatus = @(git -C $source submodule status --recursive)
+          $badSubmodules = @($subStatus | Where-Object { $_ -match '^[+-U]' })
+          if ($badSubmodules.Count -gt 0) { throw ('Uninitialized or mismatched submodules: ' + ($badSubmodules -join '; ')) }
+
+      - name: Install Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install 32-bit LLVM and Clang 15.0.6
+        uses: rustdesk-org/install-llvm-action-32bit@6aa7d9ad3df84dff01cd4596dd0fc880a7f47fce
+        with:
+          version: 15.0.6
+
+      - name: Set up MSVC x86 environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+
+      - name: Install pinned 32-bit Rust toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustup toolchain install nightly-2023-10-13-$env:X86_TARGET --target $env:X86_TARGET --component rustfmt --profile minimal --no-self-update --force-non-host
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to install the pinned i686 Rust toolchain' }
+          rustup default nightly-2023-10-13-$env:X86_TARGET --force-non-host
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to select the pinned i686 Rust toolchain' }
+          $rustInfo = rustc -vV | Out-String
+          Write-Host $rustInfo
+          if ($LASTEXITCODE -ne 0 -or $rustInfo -notmatch 'host: i686-pc-windows-msvc') {
+            throw "The active Rust compiler is not the required i686 host toolchain: $rustInfo"
+          }
+          cargo --version
+
+      - name: Install pinned vcpkg and x86 native dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vcpkgRoot = Join-Path $env:RUNNER_TEMP 'vcpkg-x86'
+          git clone https://github.com/microsoft/vcpkg.git $vcpkgRoot
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to clone vcpkg' }
+          git -C $vcpkgRoot checkout $env:VCPKG_COMMIT_ID
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to checkout the pinned vcpkg baseline' }
+          & (Join-Path $vcpkgRoot 'bootstrap-vcpkg.bat') -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg bootstrap failed' }
+          $env:VCPKG_ROOT = $vcpkgRoot
+          $env:VCPKG_DEFAULT_TRIPLET = 'x86-windows-static'
+          $env:VCPKG_DEFAULT_HOST_TRIPLET = 'x86-windows-static'
+          $env:VCPKG_INSTALLED_ROOT = Join-Path $vcpkgRoot 'installed'
+          "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VCPKG_DEFAULT_TRIPLET=x86-windows-static" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VCPKG_DEFAULT_HOST_TRIPLET=x86-windows-static" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VCPKG_INSTALLED_ROOT=$env:VCPKG_INSTALLED_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          & (Join-Path $vcpkgRoot 'vcpkg.exe') install --triplet x86-windows-static --host-triplet x86-windows-static --x-manifest-root="$env:GITHUB_WORKSPACE\source" --x-install-root="$vcpkgRoot\installed"
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg x86 native dependency installation failed' }
+
+      - name: Apply SanaDesk defaults and x86 Sciter UI
+        working-directory: source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python ..\scripts\apply_sanadesk_defaults.py .
+          if ($LASTEXITCODE -ne 0) { throw 'SanaDesk branding/server-default patch failed' }
+
+          python res\inline-sciter.py
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to generate the inline Sciter UI source' }
+          $inline = 'src\ui\inline.rs'
+          if (-not (Test-Path -LiteralPath $inline) -or (Get-Item -LiteralPath $inline).Length -lt 1024) {
+            throw 'The generated inline Sciter source is missing or unexpectedly small'
+          }
+
+          $cargoToml = Get-Content -LiteralPath 'Cargo.toml' -Raw
+          $matches = [regex]::Matches($cargoToml, 'branch\s*=\s*"dyn"')
+          if ($matches.Count -ne 1) { throw "Expected one Sciter dyn branch declaration, found $($matches.Count)" }
+          $cargoToml = [regex]::Replace($cargoToml, 'branch\s*=\s*"dyn"', 'branch = "dyn_x86"', 1)
+          Set-Content -LiteralPath 'Cargo.toml' -Value $cargoToml -NoNewline -Encoding utf8
+
+          cargo update -p sciter-rs --precise $env:SCITER_X86_COMMIT
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to pin the x86-compatible Sciter Rust binding' }
+
+          $config = Get-Content -LiteralPath 'libs\hbb_common\src\config.rs' -Raw
+          foreach ($required in @(
+            '"192.168.20.36:9950"',
+            '"O6BC7iQktLTrYsCQlYx4l5AcDtYfl3gHrzFByjRDzC4="',
+            'RENDEZVOUS_PORT: i32 = 9950',
+            'RELAY_PORT: i32 = 9951',
+            'WS_RENDEZVOUS_PORT: i32 = 9952',
+            'WS_RELAY_PORT: i32 = 9953',
+            'RwLock::new("SanaDesk".to_owned())'
+          )) {
+            if (-not $config.Contains($required)) { throw "SanaDesk configuration patch is missing: $required" }
+          }
+
+      - name: Build RustDesk Sciter client for x86
+        working-directory: source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --locked --features inline,vram,hwcodec --release --bins
+          if ($LASTEXITCODE -ne 0) { throw 'RustDesk x86 Sciter compilation failed' }
+          $exe = 'target\release\rustdesk.exe'
+          if (-not (Test-Path -LiteralPath $exe)) { throw "Expected x86 client executable was not produced: $exe" }
+          if ((Get-Item -LiteralPath $exe).Length -lt 1MB) { throw 'The x86 client executable is unexpectedly small' }
+
+      - name: Add verified Sciter x86 runtime
+        working-directory: source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = Join-Path $env:GITHUB_WORKSPACE 'source\Release'
+          New-Item -ItemType Directory -Force -Path $release | Out-Null
+          Copy-Item 'target\release\rustdesk.exe' (Join-Path $release 'rustdesk.exe') -Force
+          $sciter = Join-Path $release 'sciter.dll'
+          Invoke-WebRequest -Uri 'https://github.com/c-smile/sciter-sdk/raw/f33df075d9eb2f8d252cb88f1b2c8096e56197ed/bin.win/x32/sciter.dll' -OutFile $sciter
+          $hash = (Get-FileHash -LiteralPath $sciter -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne '285f3e6a051a7c61845cd7e4d2120781b6bdf411239f70a85c65b38a52d38f28') {
+            throw "Sciter x86 runtime SHA256 mismatch: $hash"
+          }
+
+      - name: Add official virtual display support files
+        working-directory: source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'usbmmidd_v2.zip'
+          Invoke-WebRequest -Uri 'https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip' -OutFile $zip
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne '629b51e9944762bae73948171c65d09a79595cf4c771a82ebc003fbba5b24f51') {
+            throw "Virtual display support archive SHA256 mismatch: $hash"
+          }
+          $extractRoot = Join-Path $env:RUNNER_TEMP 'usbmmidd-x86'
+          if (Test-Path -LiteralPath $extractRoot) { Remove-Item -LiteralPath $extractRoot -Recurse -Force }
+          Expand-Archive -LiteralPath $zip -DestinationPath $extractRoot -Force
+          $driverSource = Join-Path $extractRoot 'usbmmidd_v2'
+          if (-not (Test-Path -LiteralPath $driverSource -PathType Container)) {
+            throw 'Expected usbmmidd_v2 folder is missing from the official archive'
+          }
+          $driverFiles = @(Get-ChildItem -LiteralPath $driverSource -Recurse -File)
+          if ($driverFiles.Count -eq 0) { throw 'Virtual display driver archive contains no files' }
+          $driverDest = Join-Path $env:GITHUB_WORKSPACE 'source\Release\usbmmidd_v2'
+          Copy-Item -LiteralPath $driverSource -Destination $driverDest -Recurse -Force
+          if (-not (Get-ChildItem -LiteralPath $driverDest -Recurse -File | Select-Object -First 1)) {
+            throw 'Virtual display files were not copied into the x86 package'
+          }
+
+      - name: Build SanaDesk self-extracting portable executable
+        working-directory: source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $requirements = '.github\requirements\portable-pack.txt'
+          python -m pip install --only-binary=:all: --require-hashes -r $requirements
+          if ($LASTEXITCODE -ne 0) { throw 'Portable packer Python dependencies installation failed' }
+
+          Push-Location 'libs\portable'
+          try {
+            python .\generate.py -f ..\..\Release\ -o . -e ..\..\Release\rustdesk.exe
+            if ($LASTEXITCODE -ne 0) { throw 'SanaDesk x86 portable payload generation failed' }
+          } finally {
+            Pop-Location
+          }
+
+          $packer = 'target\release\rustdesk-portable-packer.exe'
+          if (-not (Test-Path -LiteralPath $packer)) { throw "Portable self-extractor was not built: $packer" }
+          if ((Get-Item -LiteralPath $packer).Length -lt 1MB) { throw 'Portable self-extractor is unexpectedly small' }
+
+          $out = Join-Path $env:GITHUB_WORKSPACE 'SanaDesk-Windows-x86'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item -LiteralPath $packer -Destination (Join-Path $out 'SanaDesk-1.5.5-x86.exe') -Force
+
+          $portableZip = Join-Path $out 'SanaDesk-1.5.5-x86-Portable.zip'
+          Compress-Archive -Path 'Release\*' -DestinationPath $portableZip -CompressionLevel Optimal -Force
+          if (-not (Test-Path -LiteralPath $portableZip)) { throw 'Portable ZIP was not created' }
+
+          @(
+            'Product: SanaDesk'
+            'Version: 1.5.5 (pinned RustDesk source)'
+            'Architecture: x86 / i686-pc-windows-msvc'
+            'UI: Sciter legacy interface (not Flutter)'
+            'Server ID: 192.168.20.36:9950'
+            'Relay: 192.168.20.36:9951'
+            'Public key: O6BC7iQktLTrYsCQlYx4l5AcDtYfl3gHrzFByjRDzC4='
+            'Compatibility target: Windows 7 SP1 x86 and later; runtime validation on an actual Windows 7 x86 machine is still required.'
+            'The portable ZIP contains the x86 client, Sciter x86 runtime and official virtual display support files.'
+          ) | Set-Content -LiteralPath (Join-Path $out 'BUILD_INFO.txt') -Encoding utf8
+
+          function Assert-X86Pe([string]$Path) {
+            if (-not (Test-Path -LiteralPath $Path)) { throw "Missing PE file: $Path" }
+            $bytes = [System.IO.File]::ReadAllBytes($Path)
+            if ($bytes.Length -lt 256 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
+              throw "Invalid MZ executable: $Path"
+            }
+            $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
+            if ($peOffset -lt 0 -or ($peOffset + 6) -gt $bytes.Length) { throw "Invalid PE header offset: $Path" }
+            if ($bytes[$peOffset] -ne 0x50 -or $bytes[$peOffset + 1] -ne 0x45 -or $bytes[$peOffset + 2] -ne 0 -or $bytes[$peOffset + 3] -ne 0) {
+              throw "Invalid PE signature: $Path"
+            }
+            $machine = [BitConverter]::ToUInt16($bytes, $peOffset + 4)
+            if ($machine -ne 0x014c) { throw ("Not an x86 PE (machine=0x{0:X4}): {1}" -f $machine, $Path) }
+            Write-Host "Verified x86 PE: $Path"
+          }
+
+          Assert-X86Pe (Join-Path $env:GITHUB_WORKSPACE 'source\Release\rustdesk.exe')
+          Assert-X86Pe (Join-Path $env:GITHUB_WORKSPACE 'source\Release\sciter.dll')
+          Assert-X86Pe (Join-Path $out 'SanaDesk-1.5.5-x86.exe')
+
+          $version = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $env:GITHUB_WORKSPACE 'source\Release\rustdesk.exe'))
+          if ($version.ProductName -ne 'SanaDesk') { throw "Unexpected client ProductName: $($version.ProductName)" }
+          if ($version.FileDescription -ne 'SanaDesk Remote Desktop') { throw "Unexpected client FileDescription: $($version.FileDescription)" }
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($portableZip)
+          try {
+            $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
+            foreach ($required in @('rustdesk.exe','sciter.dll')) {
+              if ($entries -notcontains $required) { throw "Portable ZIP is missing required file: $required" }
+            }
+            if (-not ($entries | Where-Object { $_ -like 'usbmmidd_v2/*' })) {
+              throw 'Portable ZIP is missing virtual display support files'
+            }
+          } finally {
+            $archive.Dispose()
+          }
+
+          $hashLines = @()
+          foreach ($name in @('SanaDesk-1.5.5-x86.exe','SanaDesk-1.5.5-x86-Portable.zip','BUILD_INFO.txt')) {
+            $path = Join-Path $out $name
+            $digest = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            $hashLines += "$digest  $name"
+          }
+          $hashLines | Set-Content -LiteralPath (Join-Path $out 'SHA256.txt') -Encoding ascii
+
+          Get-ChildItem -LiteralPath $out | Select-Object Name,Length | Format-Table -AutoSize
+
+      - name: Upload SanaDesk Windows x86 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SanaDesk-Windows-x86
+          path: SanaDesk-Windows-x86/*
+          if-no-files-found: error
+          retention-days: 14
