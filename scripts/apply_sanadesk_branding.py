@@ -287,7 +287,7 @@ write_text("libs/portable/src/main.rs", portable_main)
 
 portable_reader = read_text("libs/portable/src/bin_reader.rs")
 portable_reader = portable_reader.replace('b"rustdesk"', 'b"sanadesk"')
-portable_reader = portable_reader.replace("./rustdesk.exe", "./SanaDesk.exe")
+portable_reader = portable_reader.replace("rustdesk.exe", "SanaDesk.exe")
 write_text("libs/portable/src/bin_reader.rs", portable_reader)
 
 portable_generator = read_text("libs/portable/generate.py")
@@ -302,6 +302,11 @@ replace_exact(
     "src/common.rs",
     'pub const PORTABLE_APPNAME_RUNTIME_ENV_KEY: &str = "RUSTDESK_APPNAME";',
     'pub const PORTABLE_APPNAME_RUNTIME_ENV_KEY: &str = "SANADESK_APPNAME";',
+)
+replace_exact(
+    "flutter/lib/consts.dart",
+    'const String kEnvPortableExecutable = "RUSTDESK_APPNAME";',
+    'const String kEnvPortableExecutable = "SANADESK_APPNAME";',
 )
 
 # Fail the build rather than silently ship a mixed-branded or incorrectly locked package.
