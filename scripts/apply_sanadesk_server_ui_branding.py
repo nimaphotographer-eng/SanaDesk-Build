@@ -318,7 +318,7 @@ combined = "\n".join(read(p) for p in (
     "ui/src/adapter/view/desktop.rs",
     "ui/src/adapter/service/windows.rs",
 ))
-for required in ('"SanaDesk-ID"', '"SanaDesk-Relay"', '"SanaDesk Server"'):
+for required in ("SanaDesk-ID", "SanaDesk-Relay", '"SanaDesk Server"'):
     if required not in combined:
         raise SystemExit(f"Post-patch verification failed: {required}")
 
