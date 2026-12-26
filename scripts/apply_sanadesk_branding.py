@@ -225,7 +225,7 @@ if sciter_ui.count(old_status) != 1:
     raise SystemExit("ERROR: expected one Sciter server upsell status block")
 sciter_ui = sciter_ui.replace(old_status, "        return translate('Ready');\n", 1)
 setup_click_pattern = re.compile(
-    r"    event click \\\$\\(#setup-server\\) \\(\\) \\{\n.*?\n    \\}\n",
+    r"    event click \$\(#setup-server\) \(\) \{\n.*?\n    \}\n",
     re.DOTALL,
 )
 sciter_ui, click_count = setup_click_pattern.subn("", sciter_ui, count=1)
