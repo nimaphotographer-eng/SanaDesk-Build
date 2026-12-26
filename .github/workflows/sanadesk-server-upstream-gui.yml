@@ -140,7 +140,9 @@ jobs:
         working-directory: server-source\ui
         run: |
           $ErrorActionPreference = 'Stop'
-          rustup run nightly-2023-06-27 cargo build --release --target=x86_64-pc-windows-msvc
+          # This 2023 nightly is pinned for the legacy Tauri/proc-macro2 compatibility.
+          # The upstream lockfile is V4, so explicitly enable Cargo's experimental reader.
+          rustup run nightly-2023-06-27 cargo -Znext-lockfile-bump build --release --target=x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw 'Upstream Tauri desktop UI compilation failed' }
           $manager = 'target\x86_64-pc-windows-msvc\release\sanadesk_server.exe'
           if (!(Test-Path -LiteralPath $manager)) { throw "SanaDesk desktop UI executable was not generated: $manager" }
