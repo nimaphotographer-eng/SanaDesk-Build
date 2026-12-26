@@ -63,10 +63,10 @@ for required in (
 # operations only, so avoid compile-time query macros and use SQLx runtime APIs.
 manifest = root / "Cargo.toml"
 manifest_text = manifest.read_text(encoding="utf-8")
-old_sqlx = 'sqlx = { version = "0.6", default-features = false, features = [ "runtime-tokio-rustls", "sqlite", "chrono", "json" ] }'
-new_sqlx = 'sqlx = { version = "0.6", features = [ "runtime-tokio-rustls", "sqlite", "chrono", "json" ] }'
+old_sqlx = 'sqlx = { version = "0.6", features = [ "runtime-tokio-rustls", "sqlite", "macros", "chrono", "json" ] }'
+new_sqlx = 'sqlx = { version = "0.6", default-features = false, features = [ "runtime-tokio-rustls", "sqlite", "chrono", "json" ] }'
 if manifest_text.count(old_sqlx) != 1:
-    raise SystemExit("Expected one SQLx dependency with macros feature in server Cargo.toml")
+    raise SystemExit("Expected the pinned SQLx dependency with macros feature in server Cargo.toml")
 manifest.write_text(manifest_text.replace(old_sqlx, new_sqlx, 1), encoding="utf-8", newline="")
 
 database_source = r'''use async_trait::async_trait;
