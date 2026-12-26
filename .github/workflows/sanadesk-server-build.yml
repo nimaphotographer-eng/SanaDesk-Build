@@ -85,7 +85,7 @@ jobs:
             if ((Get-Item -LiteralPath $binary).Length -lt 1MB) { throw "Server binary is unexpectedly small: $binary" }
           }
 
-      - name: Package SanaDesk server with key-preserving launch scripts
+      - name: Package SanaDesk server with automatic Windows services
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -96,32 +96,183 @@ jobs:
           Copy-Item (Join-Path $release 'hbbr.exe') (Join-Path $out 'SanaDesk-Relay.exe') -Force
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'server-source\LICENSE') (Join-Path $out 'LICENSE') -Force
 
+          # NSSM 2.24-101: official nssm.cc build; pinned by the SHA256 published
+          # in Microsoft's WinGet manifest. It wraps the console server binaries
+          # as real Windows services and supports Windows 7/Server 2008 R2 onward.
+          $nssmZip = Join-Path $env:RUNNER_TEMP 'nssm-2.24-101-g897c7ad.zip'
+          Invoke-WebRequest -Uri 'https://nssm.cc/ci/nssm-2.24-101-g897c7ad.zip' -OutFile $nssmZip
+          $nssmHash = (Get-FileHash -LiteralPath $nssmZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($nssmHash -ne '99f5045fffbffb745d67fe3a065a953c4a3d9c253b868892d9b685b0ee7d07b8') {
+            throw "NSSM service wrapper SHA256 mismatch: $nssmHash"
+          }
+          $nssmExtract = Join-Path $env:RUNNER_TEMP 'nssm-2.24-101'
+          if (Test-Path -LiteralPath $nssmExtract) { Remove-Item -LiteralPath $nssmExtract -Recurse -Force }
+          Expand-Archive -LiteralPath $nssmZip -DestinationPath $nssmExtract -Force
+          $nssmSource = Join-Path $nssmExtract 'nssm-2.24-101-g897c7ad\win64\nssm.exe'
+          if (-not (Test-Path -LiteralPath $nssmSource)) { throw 'Official NSSM x64 executable not found in pinned archive' }
+          Copy-Item -LiteralPath $nssmSource -Destination (Join-Path $out 'nssm.exe') -Force
+
           $startScript = @'
           @echo off
           setlocal
           cd /d "%~dp0"
-          if not defined SANADESK_SERVER_IP set "SANADESK_SERVER_IP=192.168.20.36"
-          if not exist "SanaDesk-ID.exe" exit /b 2
-          if not exist "SanaDesk-Relay.exe" exit /b 3
-          echo Starting SanaDesk Relay on TCP 9951...
-          start "SanaDesk Relay" /D "%~dp0" "%~dp0SanaDesk-Relay.exe" -p 9951
-          timeout /t 2 /nobreak >nul
-          echo Starting SanaDesk ID Server on TCP/UDP 9950...
-          start "SanaDesk ID Server" /D "%~dp0" "%~dp0SanaDesk-ID.exe" -p 9950 -r "%SANADESK_SERVER_IP%:9951"
+          if not exist "nssm.exe" (
+            echo Missing nssm.exe. Re-extract the full SanaDesk server package.
+            pause
+            exit /b 2
+          )
+          sc query SanaDesk-Relay >nul 2>&1
+          if errorlevel 1 (
+            echo Services are not installed. Run Install-SanaDesk-Services.cmd first.
+            pause
+            exit /b 3
+          )
+          sc start SanaDesk-Relay
+          timeout /t 3 /nobreak >nul
+          sc start SanaDesk-ID
           echo.
-          echo Server processes started. Keep the existing id_ed25519 and id_ed25519.pub files in this folder.
-          echo Do not delete or regenerate those keys when replacing server binaries.
+          echo Requested start for SanaDesk Relay and ID services.
+          pause
           endlocal
           '@
           Set-Content -LiteralPath (Join-Path $out 'Start-SanaDesk-Server.cmd') -Value $startScript -Encoding ascii
 
           $stopScript = @'
           @echo off
-          taskkill /IM SanaDesk-ID.exe /T /F >nul 2>nul
-          taskkill /IM SanaDesk-Relay.exe /T /F >nul 2>nul
-          echo SanaDesk server processes stopped.
+          setlocal
+          sc stop SanaDesk-ID
+          timeout /t 2 /nobreak >nul
+          sc stop SanaDesk-Relay
+          echo.
+          echo Requested stop for SanaDesk ID and Relay services.
+          pause
+          endlocal
           '@
           Set-Content -LiteralPath (Join-Path $out 'Stop-SanaDesk-Server.cmd') -Value $stopScript -Encoding ascii
+
+          $installScript = @'
+          @echo off
+          setlocal EnableExtensions
+          cd /d "%~dp0"
+          net session >nul 2>&1
+          if errorlevel 1 (
+            echo Administrator permission is required. Requesting elevation...
+            powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:ComSpec -ArgumentList '/c ""%~f0""' -Verb RunAs"
+            exit /b 5
+          )
+          if not exist "SanaDesk-ID.exe" goto missing
+          if not exist "SanaDesk-Relay.exe" goto missing
+          if not exist "nssm.exe" goto missing
+          if not exist "id_ed25519" (
+            echo ERROR: Existing id_ed25519 private key was not found.
+            echo Copy your current key pair into this folder. Do not generate a new key.
+            pause
+            exit /b 6
+          )
+          if not exist "id_ed25519.pub" (
+            echo ERROR: Existing id_ed25519.pub was not found.
+            echo Copy your current key pair into this folder. Do not generate a new key.
+            pause
+            exit /b 7
+          )
+          if not exist "logs" mkdir "logs"
+
+          echo Removing any previous SanaDesk service registrations...
+          sc query SanaDesk-ID >nul 2>&1
+          if not errorlevel 1 (
+            "%~dp0nssm.exe" stop SanaDesk-ID >nul 2>&1
+            "%~dp0nssm.exe" remove SanaDesk-ID confirm
+          )
+          sc query SanaDesk-Relay >nul 2>&1
+          if not errorlevel 1 (
+            "%~dp0nssm.exe" stop SanaDesk-Relay >nul 2>&1
+            "%~dp0nssm.exe" remove SanaDesk-Relay confirm
+          )
+
+          echo Installing SanaDesk Relay service...
+          "%~dp0nssm.exe" install SanaDesk-Relay "%~dp0SanaDesk-Relay.exe" -p 9951
+          if errorlevel 1 goto install_failed
+          "%~dp0nssm.exe" set SanaDesk-Relay DisplayName "SanaDesk Relay Server"
+          "%~dp0nssm.exe" set SanaDesk-Relay Description "SanaDesk encrypted remote desktop relay service."
+          "%~dp0nssm.exe" set SanaDesk-Relay AppDirectory "%~dp0"
+          "%~dp0nssm.exe" set SanaDesk-Relay Start SERVICE_AUTO_START
+          "%~dp0nssm.exe" set SanaDesk-Relay AppExit Default Restart
+          "%~dp0nssm.exe" set SanaDesk-Relay AppRestartDelay 5000
+          "%~dp0nssm.exe" set SanaDesk-Relay AppThrottle 1500
+          "%~dp0nssm.exe" set SanaDesk-Relay AppStdout "%~dp0logs\SanaDesk-Relay.log"
+          "%~dp0nssm.exe" set SanaDesk-Relay AppStderr "%~dp0logs\SanaDesk-Relay-error.log"
+          "%~dp0nssm.exe" set SanaDesk-Relay AppRotateFiles 1
+          "%~dp0nssm.exe" set SanaDesk-Relay AppRotateOnline 1
+          "%~dp0nssm.exe" set SanaDesk-Relay AppRotateBytes 10485760
+
+          echo Installing SanaDesk ID service...
+          "%~dp0nssm.exe" install SanaDesk-ID "%~dp0SanaDesk-ID.exe" -p 9950 -r "$($env:SANADESK_SERVER_IP):9951"
+          if errorlevel 1 goto install_failed
+          "%~dp0nssm.exe" set SanaDesk-ID DisplayName "SanaDesk ID Server"
+          "%~dp0nssm.exe" set SanaDesk-ID Description "SanaDesk ID and rendezvous service."
+          "%~dp0nssm.exe" set SanaDesk-ID AppDirectory "%~dp0"
+          "%~dp0nssm.exe" set SanaDesk-ID Start SERVICE_AUTO_START
+          "%~dp0nssm.exe" set SanaDesk-ID DependOnService SanaDesk-Relay
+          "%~dp0nssm.exe" set SanaDesk-ID AppExit Default Restart
+          "%~dp0nssm.exe" set SanaDesk-ID AppRestartDelay 5000
+          "%~dp0nssm.exe" set SanaDesk-ID AppThrottle 1500
+          "%~dp0nssm.exe" set SanaDesk-ID AppStdout "%~dp0logs\SanaDesk-ID.log"
+          "%~dp0nssm.exe" set SanaDesk-ID AppStderr "%~dp0logs\SanaDesk-ID-error.log"
+          "%~dp0nssm.exe" set SanaDesk-ID AppRotateFiles 1
+          "%~dp0nssm.exe" set SanaDesk-ID AppRotateOnline 1
+          "%~dp0nssm.exe" set SanaDesk-ID AppRotateBytes 10485760
+
+          echo Starting SanaDesk Relay service...
+          "%~dp0nssm.exe" start SanaDesk-Relay
+          if errorlevel 1 goto start_failed
+          timeout /t 3 /nobreak >nul
+          echo Starting SanaDesk ID service...
+          "%~dp0nssm.exe" start SanaDesk-ID
+          if errorlevel 1 goto start_failed
+          echo.
+          echo SUCCESS: SanaDesk ID and Relay services are installed and started.
+          echo Both services are configured for automatic startup after Windows boots.
+          echo Service logs are stored in the logs folder.
+          echo Keep this folder and id_ed25519/id_ed25519.pub in place.
+          pause
+          exit /b 0
+
+          :missing
+          echo ERROR: Required server files or the existing key pair are missing.
+          pause
+          exit /b 8
+          :install_failed
+          echo ERROR: Service registration failed. Check administrator rights and nssm.exe.
+          pause
+          exit /b 9
+          :start_failed
+          echo ERROR: A service could not be started. Inspect logs and Windows Event Viewer.
+          pause
+          exit /b 10
+          '@
+          Set-Content -LiteralPath (Join-Path $out 'Install-SanaDesk-Services.cmd') -Value $installScript -Encoding ascii
+
+          $uninstallScript = @'
+          @echo off
+          setlocal
+          cd /d "%~dp0"
+          net session >nul 2>&1
+          if errorlevel 1 (
+            echo Administrator permission is required. Requesting elevation...
+            powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:ComSpec -ArgumentList '/c ""%~f0""' -Verb RunAs"
+            exit /b 5
+          )
+          if exist "nssm.exe" (
+            "%~dp0nssm.exe" stop SanaDesk-ID >nul 2>&1
+            "%~dp0nssm.exe" stop SanaDesk-Relay >nul 2>&1
+            "%~dp0nssm.exe" remove SanaDesk-ID confirm
+            "%~dp0nssm.exe" remove SanaDesk-Relay confirm
+          )
+          echo SanaDesk services removed. Server binaries, logs and keys were not deleted.
+          pause
+          endlocal
+          '@
+          Set-Content -LiteralPath (Join-Path $out 'Uninstall-SanaDesk-Services.cmd') -Value $uninstallScript -Encoding ascii
 
           @(
             'Product: SanaDesk Server'
@@ -132,27 +283,40 @@ jobs:
             'WebSocket ID: TCP 9952'
             'WebSocket Relay: TCP 9953'
             'NAT test: UDP 9949'
+            'Windows services: SanaDesk-ID and SanaDesk-Relay'
+            'Startup: Automatic (both services start at boot; ID depends on Relay)'
+            'Recovery: NSSM restarts the server process after an unexpected exit'
+            'Logs: .\logs\SanaDesk-*.log (10 MiB rotating logs)'
             'Expected existing public key: O6BC7iQktLTrYsCQlYx4l5AcDtYfl3gHrzFByjRDzC4='
-            'Preserve the existing id_ed25519 and id_ed25519.pub files to keep the current server identity.'
-            'The private key is not included in this package or stored in the repository.'
+            'Preserve the existing id_ed25519 and id_ed25519.pub files. They are never bundled.'
+            'The service installer refuses to run unless both existing key files are present.'
           ) | Set-Content -LiteralPath (Join-Path $out 'BUILD_INFO.txt') -Encoding utf8
 
           $readme = @'
-          SanaDesk Server - Windows x64
-          ============================
+          SanaDesk Server - Windows x64 (Automatic Windows Services)
+          =========================================================
 
-          1. Stop the currently running ID and Relay processes.
-          2. Back up the existing id_ed25519 and id_ed25519.pub files.
-          3. Copy SanaDesk-ID.exe, SanaDesk-Relay.exe, and the two CMD files into the server folder that contains those existing key files.
-          4. Do NOT delete, replace, or regenerate id_ed25519 or id_ed25519.pub. Keeping them preserves the public key already embedded in SanaDesk clients.
-          5. Run Start-SanaDesk-Server.cmd as Administrator if the firewall rules need to be created.
-          6. Run Stop-SanaDesk-Server.cmd to stop the two processes.
+          IMPORTANT: This package does not contain your private key. Never delete or regenerate id_ed25519 / id_ed25519.pub for an existing deployment.
 
-          The launcher currently targets the test server address compiled into this package.
-          A final server/client package can be built later by running the same workflow with the final IP or hostname.
+          One-time setup:
+          1. Create a permanent folder, for example C:\SanaDesk-Server.
+          2. Copy your CURRENT id_ed25519 and id_ed25519.pub files into that folder.
+          3. Extract/copy ALL files from this package into that same folder. Do not replace or delete the two existing key files.
+          4. Run Install-SanaDesk-Services.cmd. It requests Administrator permission, registers two Windows services, and starts them.
+          5. Confirm services SanaDesk-ID and SanaDesk-Relay show Running in services.msc.
 
-          This is the server binary package only. It does not contain any private server key.
-          The server source is AGPL-3.0; retain the license and provide the corresponding modified source when distributing binaries.
+          After setup:
+          - Both services are set to Automatic and start when Windows boots.
+          - SanaDesk-ID depends on SanaDesk-Relay so Relay starts first.
+          - If either server process exits unexpectedly, the service wrapper restarts it.
+          - Rotating standard-output and error logs are saved under .\logs.
+          - Use Start-SanaDesk-Server.cmd / Stop-SanaDesk-Server.cmd to start/stop the services.
+          - Use Uninstall-SanaDesk-Services.cmd to remove the service registrations only. It does NOT delete server binaries, logs or keys.
+
+          Do not move or rename this folder after registering services: Windows service configuration references nssm.exe and the server binaries by absolute path.
+
+          This build uses the test endpoint selected during the client build. A later production address requires a separate client and server build.
+          The server package contains no private key. The server source is AGPL-3.0; retain the license and provide corresponding modified source when distributing binaries.
           '@
           Set-Content -LiteralPath (Join-Path $out 'README.txt') -Value $readme -Encoding utf8
 
@@ -171,6 +335,7 @@ jobs:
           }
           Assert-X64Pe (Join-Path $out 'SanaDesk-ID.exe')
           Assert-X64Pe (Join-Path $out 'SanaDesk-Relay.exe')
+          Assert-X64Pe (Join-Path $out 'nssm.exe')
 
           $hashLines = @()
           Get-ChildItem -LiteralPath $out -File | Sort-Object Name | ForEach-Object {
