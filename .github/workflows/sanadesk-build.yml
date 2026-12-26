@@ -134,13 +134,21 @@ jobs:
       - name: Clone pinned RustDesk source
         shell: pwsh
         run: |
-          git clone https://github.com/rustdesk/rustdesk.git "$env:GITHUB_WORKSPACE\source"
-          git -C "$env:GITHUB_WORKSPACE\source" checkout "$env:RUSTDESK_COMMIT"
-          git -C "$env:GITHUB_WORKSPACE\source" submodule update --init --recursive
-          $head = git -C "$env:GITHUB_WORKSPACE\source" rev-parse HEAD
-          if ($head.Trim() -ne $env:RUSTDESK_COMMIT) { throw "Unexpected RustDesk commit: $head" }
-          $sub = git -C "$env:GITHUB_WORKSPACE\source" submodule status libs/hbb_common
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path $env:GITHUB_WORKSPACE 'source'
+          git clone https://github.com/rustdesk/rustdesk.git $source
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to clone pinned RustDesk source' }
+          git -C $source checkout $env:RUSTDESK_COMMIT
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to checkout pinned RustDesk commit' }
+          git -C $source submodule update --init --recursive
+          if ($LASTEXITCODE -ne 0) { throw 'RustDesk submodule initialization failed' }
+          $head = (git -C $source rev-parse HEAD).Trim()
+          if ($head -ne $env:RUSTDESK_COMMIT) { throw "Unexpected RustDesk commit: $head" }
+          $sub = (git -C $source submodule status libs/hbb_common).Trim()
           if (-not $sub.Contains($env:HBB_COMMON_COMMIT)) { throw "Unexpected hbb_common submodule: $sub" }
+          $subStatus = @(git -C $source submodule status --recursive)
+          $badSubmodules = @($subStatus | Where-Object { $_ -match '^[+-U]' })
+          if ($badSubmodules.Count -gt 0) { throw ('Submodule state is not pinned/initialized: ' + ($badSubmodules -join '; ')) }
 
       - name: Download generated bridge
         uses: actions/download-artifact@v4
@@ -156,7 +164,9 @@ jobs:
       - name: Patch SanaDesk server defaults and Windows product metadata
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           python scripts\apply_sanadesk_defaults.py source
+          if ($LASTEXITCODE -ne 0) { throw 'SanaDesk source defaults patch failed' }
 
       - name: Install LLVM 15.0.6
         uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0
@@ -186,13 +196,17 @@ jobs:
       - name: Install vcpkg and native dependencies
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $vcpkgRoot = Join-Path $env:RUNNER_TEMP 'vcpkg'
           git clone https://github.com/microsoft/vcpkg.git $vcpkgRoot
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to clone vcpkg' }
           git -C $vcpkgRoot checkout $env:VCPKG_COMMIT_ID
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to checkout pinned vcpkg baseline' }
           & (Join-Path $vcpkgRoot 'bootstrap-vcpkg.bat') -disableMetrics
           if ($LASTEXITCODE -ne 0) { throw 'vcpkg bootstrap failed' }
           "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "VCPKG_DEFAULT_TRIPLET=x64-windows-static" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VCPKG_DEFAULT_HOST_TRIPLET=x64-windows-static" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           & (Join-Path $vcpkgRoot 'vcpkg.exe') install --triplet x64-windows-static --x-manifest-root="$env:GITHUB_WORKSPACE\source" --x-install-root="$vcpkgRoot\installed"
           if ($LASTEXITCODE -ne 0) { throw 'vcpkg dependency installation failed' }
 
@@ -347,7 +361,7 @@ jobs:
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $archive = [System.IO.Compression.ZipFile]::OpenRead($portableZip)
           try {
-            $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\\', '/') })
+            $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace([char]92, '/') })
             foreach ($requiredEntry in @('rustdesk.exe', 'WindowInjection.dll', 'flutter_windows.dll', 'dylib_virtual_display.dll', 'data/icudtl.dat', 'printer_driver_adapter.dll')) {
               if ($entries -notcontains $requiredEntry) { throw "Portable ZIP is missing required file: $requiredEntry" }
             }
