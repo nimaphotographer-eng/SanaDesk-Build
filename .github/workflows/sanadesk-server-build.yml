@@ -74,7 +74,9 @@ jobs:
         working-directory: server-source
         run: |
           $ErrorActionPreference = 'Stop'
-          cargo build --locked --release --bins --target=x86_64-pc-windows-msvc
+          # Cargo.toml disables SQLx macros; allow Cargo to prune the now-unused optional
+          # sqlx-macros entries from the pinned lockfile without upgrading other crates.
+          cargo build --release --bins --target=x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw 'SanaDesk server compilation failed' }
           $release = Join-Path $env:GITHUB_WORKSPACE 'server-source\target\x86_64-pc-windows-msvc\release'
           foreach ($name in @('hbbs.exe','hbbr.exe')) {
