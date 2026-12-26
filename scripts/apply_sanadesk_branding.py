@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Brand the Windows client as SanaDesk, pin its server, and apply supplied artwork."""
+"""Apply end-user SanaDesk branding while preserving the upstream engine internals."""
 from __future__ import annotations
 
 import base64
 import io
+import os
 import re
 import sys
 from pathlib import Path
@@ -17,6 +18,9 @@ if ROOT is None or not ROOT.is_dir():
 
 SCRIPT_ROOT = Path(__file__).resolve().parent.parent
 ASSET_B64 = SCRIPT_ROOT / "branding-assets" / "SanaDesk-Icon-96.png.b64"
+SERVER_HOST = os.environ.get("SANADESK_SERVER_IP", "192.168.20.36").strip()
+SERVER_ENDPOINT = f"{SERVER_HOST}:9950"
+PUBLIC_KEY = "O6BC7iQktLTrYsCQlYx4l5AcDtYfl3gHrzFByjRDzC4="
 
 def read_text(rel: str) -> str:
     p = ROOT / rel
@@ -35,12 +39,13 @@ def replace_exact(rel: str, old: str, new: str) -> None:
         raise SystemExit(f"ERROR: {rel}: expected one occurrence, found {count}: {old!r}")
     write_text(rel, data.replace(old, new, 1))
 
-# The public endpoint and key are compiled into the product defaults by the earlier
-# apply_sanadesk_defaults.py step. Never copy or package the private key.
+# Confirm the address, ports and public key have already been patched by the defaults step.
+if not SERVER_HOST or len(SERVER_HOST) > 253 or not re.fullmatch(r"[A-Za-z0-9.-]+", SERVER_HOST):
+    raise SystemExit(f"ERROR: invalid SANADESK_SERVER_IP: {SERVER_HOST!r}")
 config = read_text("libs/hbb_common/src/config.rs")
 for required in (
-    '"192.168.20.36:9950"',
-    '"O6BC7iQktLTrYsCQlYx4l5AcDtYfl3gHrzFByjRDzC4="',
+    f'"{SERVER_ENDPOINT}"',
+    f'"{PUBLIC_KEY}"',
     "RENDEZVOUS_PORT: i32 = 9950",
     "RELAY_PORT: i32 = 9951",
     "WS_RENDEZVOUS_PORT: i32 = 9952",
@@ -48,34 +53,42 @@ for required in (
     'RwLock::new("SanaDesk".to_owned())',
 ):
     if required not in config:
-        raise SystemExit(f"Missing SanaDesk server default: {required}")
+        raise SystemExit(f"ERROR: expected SanaDesk server setting is missing: {required}")
 
+# Decode the user-supplied SanaDesk emblem retained in the build repository.
 if not ASSET_B64.is_file():
-    raise SystemExit(f"Missing supplied SanaDesk logo payload: {ASSET_B64}")
+    raise SystemExit(f"ERROR: SanaDesk artwork payload is missing: {ASSET_B64}")
 try:
     png_bytes = base64.b64decode(ASSET_B64.read_text(encoding="ascii").strip(), validate=True)
     master = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
 except Exception as exc:
-    raise SystemExit(f"Invalid SanaDesk logo payload: {exc}")
+    raise SystemExit(f"ERROR: invalid SanaDesk artwork payload: {exc}")
 if master.size != (96, 96):
-    raise SystemExit(f"Expected 96x96 artwork source, got {master.size}")
+    raise SystemExit(f"ERROR: expected a 96x96 SanaDesk image source, got {master.size}")
+if master.getbbox() is None:
+    raise SystemExit("ERROR: SanaDesk artwork is fully transparent")
 
 def save_png(rel: str, size: int) -> None:
     target = ROOT / rel
     target.parent.mkdir(parents=True, exist_ok=True)
     master.resize((size, size), Image.Resampling.LANCZOS).save(target, optimize=True)
 
-# Replace the visible application icon, tray icon, and Flutter header symbol.
+# App icons used by Windows resources, Flutter, and the Sciter/legacy client.
 for rel, size in (
     ("res/icon.png", 1024),
-    ("flutter/assets/icon.png", 256),
+    ("res/mac-icon.png", 256),
     ("res/32x32.png", 32),
     ("res/64x64.png", 64),
     ("res/128x128.png", 128),
     ("res/128x128@2x.png", 256),
+    ("flutter/assets/icon.png", 256),
     ("flutter/assets/logo.png", 60),
     ("flutter/assets/logo_light.png", 60),
     ("flutter/assets/logo_dark.png", 60),
+    ("flutter/assets/logo_light.png", 60),
+    ("flutter/assets/logo_dark.png", 60),
+    ("res/mac-tray-dark-x2.png", 64),
+    ("res/mac-tray-light-x2.png", 64),
 ):
     save_png(rel, size)
 
@@ -88,16 +101,19 @@ tray = ROOT / "res/tray-icon.ico"
 tray.parent.mkdir(parents=True, exist_ok=True)
 master.resize((32, 32), Image.Resampling.LANCZOS).save(tray, format="ICO", sizes=[(32, 32)])
 
-# SVG fallbacks and the Sciter header logo use the supplied symbol with no upstream artwork.
+# SVG fallbacks and the Sciter header logo use the supplied emblem. The wordmark
+# is plain SanaDesk text; no third-party brand name or web font is used.
 encoded = base64.b64encode(png_bytes).decode("ascii")
 square_svg = (
-    '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">'
-    f'<image width="96" height="96" href="data:image/png;base64,{encoded}"/>'
+    '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+    'width="96" height="96" viewBox="0 0 96 96">'
+    f'<image width="96" height="96" xlink:href="data:image/png;base64,{encoded}"/>'
     '</svg>'
 )
 header_svg = (
-    '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="286.6" viewBox="0 0 349 100">'
-    f'<image x="0" y="0" width="100" height="100" href="data:image/png;base64,{encoded}"/>'
+    '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+    'width="1000" height="286.6" viewBox="0 0 349 100">'
+    f'<image x="0" y="0" width="100" height="100" xlink:href="data:image/png;base64,{encoded}"/>'
     '<text x="116" y="68" font-family="Segoe UI, Arial, sans-serif" font-size="54" '
     'font-weight="600" fill="#202124">SanaDesk</text></svg>'
 )
@@ -105,25 +121,28 @@ for rel in ("flutter/assets/icon.svg", "res/logo.svg"):
     write_text(rel, square_svg)
 write_text("res/logo-header.svg", header_svg)
 
-# Replace only user-visible Flutter branding and website destinations.
+# Replace branding in Flutter source strings and link destinations.
 for p in (ROOT / "flutter/lib").rglob("*.dart"):
     data = p.read_text(encoding="utf-8")
     updated = data.replace("RustDesk", "SanaDesk")
     updated = re.sub(r"https://rustdesk\.com[^\s\"']*", REPO_URL, updated)
-    updated = updated.replace("https://github.com/rustdesk/rustdesk/releases/tag/", REPO_URL + "/releases/tag/")
+    updated = updated.replace(
+        "https://github.com/rustdesk/rustdesk/releases/tag/",
+        REPO_URL + "/releases/tag/",
+    )
     updated = updated.replace("rustdesk://", "sanadesk://")
     updated = updated.replace("contains('rustdesk')", "contains('sanadesk')")
     if updated != data:
         p.write_text(updated, encoding="utf-8", newline="")
 
-# Replace old app name in all translated strings; translation keys remain unchanged.
+# Replace old app name in every bundled Sciter translation and UI message.
 for p in (ROOT / "src/lang").rglob("*.rs"):
     data = p.read_text(encoding="utf-8")
     updated = data.replace("RustDesk", "SanaDesk")
     if updated != data:
         p.write_text(updated, encoding="utf-8", newline="")
 
-# Sciter UI text, external links, and URI scheme (x86 / Windows 7 client).
+# Sciter UI (x86 / Windows 7): text, help links, website and URI scheme.
 for p in (ROOT / "src/ui").rglob("*.tis"):
     data = p.read_text(encoding="utf-8")
     updated = data.replace("RustDesk", "SanaDesk")
@@ -133,7 +152,16 @@ for p in (ROOT / "src/ui").rglob("*.tis"):
     if updated != data:
         p.write_text(updated, encoding="utf-8", newline="")
 
-# Hide the custom-server dialog completely in both supported Windows UIs.
+# Windows helper error text visible to an end user; leave C/C++ ABI symbol names intact.
+service_control = read_text("flutter/windows/runner/service_control.h")
+service_control = service_control.replace(
+    'L"RustDesk service control failed with Windows error %lu\\n"',
+    'L"SanaDesk service control failed with Windows error %lu\\n"',
+)
+write_text("flutter/windows/runner/service_control.h", service_control)
+
+# Hide server selection controls in both client interfaces. This hides only the
+# end-user UI; changing SANADESK_SERVER_IP and rebuilding remains supported.
 replace_exact(
     "src/ui/index.tis",
     'const hide_server_settings = handler.get_builtin_option("hide-server-settings") == "Y";',
@@ -145,14 +173,15 @@ replace_exact(
     "    const hideServer = true;",
 )
 
-# Theme is a local appearance preference, not a server-enforced security policy.
+# The dark theme implementation already exists. The red/disabled state was caused
+# by the server policy lock; unlock this local appearance option only.
 replace_exact(
     "flutter/lib/desktop/pages/desktop_setting_page.dart",
     "    final isOptFixed = isOptionFixed(kCommConfKeyTheme);",
     "    const isOptFixed = false;",
 )
 
-# The Windows runner and Flutter FFI load the renamed native core library.
+# Rename user-visible Windows app executable and native core DLL consistently.
 replace_exact("flutter/windows/CMakeLists.txt", "project(rustdesk LANGUAGES CXX)", "project(SanaDesk LANGUAGES CXX)")
 replace_exact("flutter/windows/CMakeLists.txt", 'set(BINARY_NAME "rustdesk")', 'set(BINARY_NAME "SanaDesk")')
 replace_exact(
@@ -168,14 +197,30 @@ replace_exact(
     "DynamicLibrary.open('SanaDeskCore.dll')",
 )
 
-# Windows metadata: file properties and Explorer description.
-replace_exact("flutter/windows/runner/Runner.rc", 'VALUE "FileDescription", "RustDesk Remote Desktop" "\\\\0"', 'VALUE "FileDescription", "SanaDesk Remote Desktop" "\\\\0"')
-replace_exact("flutter/windows/runner/Runner.rc", 'VALUE "InternalName", "rustdesk" "\\\\0"', 'VALUE "InternalName", "SanaDesk" "\\\\0"')
-replace_exact("flutter/windows/runner/Runner.rc", 'VALUE "OriginalFilename", "rustdesk.exe" "\\\\0"', 'VALUE "OriginalFilename", "SanaDesk.exe" "\\\\0"')
-replace_exact("flutter/windows/runner/Runner.rc", 'VALUE "ProductName", "RustDesk" "\\\\0"', 'VALUE "ProductName", "SanaDesk" "\\\\0"')
+# Windows executable metadata.
+replace_exact(
+    "flutter/windows/runner/Runner.rc",
+    r'VALUE "FileDescription", "RustDesk Remote Desktop" "\0"',
+    r'VALUE "FileDescription", "SanaDesk Remote Desktop" "\0"',
+)
+replace_exact(
+    "flutter/windows/runner/Runner.rc",
+    r'VALUE "InternalName", "rustdesk" "\0"',
+    r'VALUE "InternalName", "SanaDesk" "\0"',
+)
+replace_exact(
+    "flutter/windows/runner/Runner.rc",
+    r'VALUE "OriginalFilename", "rustdesk.exe" "\0"',
+    r'VALUE "OriginalFilename", "SanaDesk.exe" "\0"',
+)
+replace_exact(
+    "flutter/windows/runner/Runner.rc",
+    r'VALUE "ProductName", "RustDesk" "\0"',
+    r'VALUE "ProductName", "SanaDesk" "\0"',
+)
 
-# Cargo metadata is displayed by Windows and bundle managers. Internal crate names
-# are deliberately retained to avoid altering native build/import contracts.
+# Windows file properties in Cargo metadata; crate/library names stay internal
+# because renaming those would alter the pinned native build/FFI contracts.
 cargo = read_text("Cargo.toml")
 for old, new in (
     ('description = "RustDesk Remote Desktop"', 'description = "SanaDesk Remote Desktop"'),
@@ -198,35 +243,46 @@ for old, new in (
     portable_cargo = portable_cargo.replace(old, new)
 write_text("libs/portable/Cargo.toml", portable_cargo)
 
-# Portable extractor uses an 8-byte package marker; "sanadesk" is also 8 bytes.
+# The self-extracting portable client stores an 8-byte package marker. "sanadesk"
+# is exactly eight bytes and is used consistently by the packer and extractor.
 portable_main = read_text("libs/portable/src/main.rs")
 portable_main = portable_main.replace('const APP_PREFIX: &str = "rustdesk";', 'const APP_PREFIX: &str = "sanadesk";')
 portable_main = portable_main.replace('"rustdesk-verified-"', '"sanadesk-verified-"')
 portable_main = portable_main.replace('"RUSTDESK_APPNAME"', '"SANADESK_APPNAME"')
 portable_main = portable_main.replace("RuntimeBroker_rustdesk.exe", "RuntimeBroker_sanadesk.exe")
+portable_main = portable_main.replace("RustDesk's", "SanaDesk's")
 write_text("libs/portable/src/main.rs", portable_main)
 
 portable_reader = read_text("libs/portable/src/bin_reader.rs")
-portable_reader = portable_reader.replace('const IDENTIFIER: &[u8] = b"rustdesk";', 'const IDENTIFIER: &[u8] = b"sanadesk";')
+portable_reader = portable_reader.replace('b"rustdesk"', 'b"sanadesk"')
+portable_reader = portable_reader.replace("./rustdesk.exe", "./SanaDesk.exe")
 write_text("libs/portable/src/bin_reader.rs", portable_reader)
 
 portable_generator = read_text("libs/portable/generate.py")
 portable_generator = portable_generator.replace('"rustdesk".encode(encoding=encoding)', '"sanadesk".encode(encoding=encoding)')
-portable_generator = portable_generator.replace('default is rustdesk.exe', 'default is SanaDesk.exe')
+portable_generator = portable_generator.replace("rustdesk.exe", "SanaDesk.exe")
+portable_generator = portable_generator.replace("rustdesk-portable-packer", "sanadesk-portable-packer")
 portable_generator = portable_generator.replace("options.folder or './rustdesk'", "options.folder or './sanadesk'")
-portable_generator = portable_generator.replace("options.executable = 'rustdesk.exe'", "options.executable = 'SanaDesk.exe'")
 write_text("libs/portable/generate.py", portable_generator)
 
-# Small assertions fail the CI early if any essential branding/server lock was missed.
+# The portable wrapper's runtime environment name is an internal setting key.
+replace_exact(
+    "src/common.rs",
+    'pub const PORTABLE_APPNAME_RUNTIME_ENV_KEY: &str = "RUSTDESK_APPNAME";',
+    'pub const PORTABLE_APPNAME_RUNTIME_ENV_KEY: &str = "SANADESK_APPNAME";',
+)
+
+# Fail the build rather than silently ship a mixed-branded or incorrectly locked package.
 checks = {
-    "Flutter exe name": 'set(BINARY_NAME "SanaDesk")' in read_text("flutter/windows/CMakeLists.txt"),
-    "Flutter native core": "SanaDeskCore.dll" in read_text("flutter/lib/models/native_model.dart"),
-    "Server setting hidden": "const hideServer = true;" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
+    "Flutter exe": 'set(BINARY_NAME "SanaDesk")' in read_text("flutter/windows/CMakeLists.txt"),
+    "Flutter core loader": "SanaDeskCore.dll" in read_text("flutter/lib/models/native_model.dart"),
+    "Windows ProductName": 'VALUE "ProductName", "SanaDesk" "\\0"' in read_text("flutter/windows/runner/Runner.rc"),
+    "Server UI hidden": "const hideServer = true;" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
+    "Sciter server UI hidden": "const hide_server_settings = true;" in read_text("src/ui/index.tis"),
     "Dark theme unlocked": "const isOptFixed = false;" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
-    "Sciter server menu hidden": "const hide_server_settings = true;" in read_text("src/ui/index.tis"),
     "Portable marker": 'b"sanadesk"' in read_text("libs/portable/src/bin_reader.rs"),
-    "APP_NAME": 'RwLock::new("SanaDesk".to_owned())' in config,
+    "SanaDesk APP_NAME": 'RwLock::new("SanaDesk".to_owned())' in config,
 }
 if not all(checks.values()):
-    raise SystemExit("Branding validation failed: " + repr(checks))
-print("SUCCESS: SanaDesk UI, icons, app names, fixed server UI, and theme controls patched.")
+    raise SystemExit("SanaDesk validation failed: " + repr(checks))
+print(f"SUCCESS: SanaDesk branding and user settings patched; test server={SERVER_ENDPOINT}.")
