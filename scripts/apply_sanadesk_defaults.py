@@ -29,6 +29,8 @@ changes = [
     ),
     (Path("flutter/windows/runner/Runner.rc"), 'VALUE "FileDescription", "RustDesk Remote Desktop" "\\0"', 'VALUE "FileDescription", "SanaDesk Remote Desktop" "\\0"'),
     (Path("flutter/windows/runner/Runner.rc"), 'VALUE "ProductName", "RustDesk" "\\0"', 'VALUE "ProductName", "SanaDesk" "\\0"'),
+    (Path("Cargo.toml"), 'ProductName = "RustDesk"', 'ProductName = "SanaDesk"'),
+    (Path("Cargo.toml"), 'FileDescription = "RustDesk Remote Desktop"', 'FileDescription = "SanaDesk Remote Desktop"'),
     (Path("libs/portable/Cargo.toml"), 'description = "RustDesk Remote Desktop"', 'description = "SanaDesk Remote Desktop"'),
     (Path("libs/portable/Cargo.toml"), 'ProductName = "RustDesk"', 'ProductName = "SanaDesk"'),
     (Path("libs/portable/Cargo.toml"), 'FileDescription = "RustDesk Remote Desktop"', 'FileDescription = "SanaDesk Remote Desktop"'),
