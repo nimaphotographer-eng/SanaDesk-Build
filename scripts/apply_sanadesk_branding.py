@@ -504,7 +504,7 @@ checks = {
     "Server UI hidden": "const hideServer = true;" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
     "Sciter server UI hidden": "const hide_server_settings = true;" in read_text("src/ui/index.tis"),
     "Dark theme unlocked": "const isOptFixed = false;" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
-    "Policy locks removed": "pub fn is_option_fixed(_key: &str) -> bool {\\n    false\\n}" in read_text("src/ui_interface.rs").replace("\\r\\n", "\\n"),
+    "Policy locks removed": re.search(r"pub fn is_option_fixed\(_key: &str\) -> bool\s*\{\s*false\s*\}", read_text("src/ui_interface.rs")) is not None,
     "Portable marker": 'b"sanadesk"' in read_text("libs/portable/src/bin_reader.rs"),
     "No Flutter pricing banner": "setup_server_tip" not in read_text("flutter/lib/desktop/pages/connection_page.dart"),
     "No Sciter pricing banner": "#setup-server" not in read_text("src/ui/index.tis"),
