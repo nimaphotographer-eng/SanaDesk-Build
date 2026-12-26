@@ -82,9 +82,9 @@ for rel, size in (
     ("res/128x128.png", 128),
     ("res/128x128@2x.png", 256),
     ("flutter/assets/icon.png", 256),
-    ("flutter/assets/logo.png", 60),
-    ("flutter/assets/logo_light.png", 60),
-    ("flutter/assets/logo_dark.png", 60),
+    ("flutter/assets/logo.png", 120),
+    ("flutter/assets/logo_light.png", 120),
+    ("flutter/assets/logo_dark.png", 120),
     ("flutter/assets/logo_light.png", 60),
     ("flutter/assets/logo_dark.png", 60),
     ("res/mac-tray-dark-x2.png", 64),
@@ -494,47 +494,22 @@ replace_exact(
 )
 
 
-# SanaDesk release policy: no account/login-dependent features in either UI.
-# This is set in the shared core config so Flutter and Sciter see the same policy.
+# Increase the desktop Home logo without changing the app icon dimensions.
 replace_exact(
-    "libs/hbb_common/src/config.rs",
-    """pub fn is_disable_account() -> bool {
-    is_some_hard_opton("disable-account")
-}
-""",
-    """pub fn is_disable_account() -> bool {
-    true
-}
-""",
+    "flutter/lib/common.dart",
+    "            constraints: BoxConstraints(maxWidth: 300, maxHeight: 60),",
+    "            constraints: BoxConstraints(maxWidth: 360, maxHeight: 100),",
 )
-
-# Remove the Account page and its routing completely from the Flutter desktop UI.
-desktop_settings = read_text("flutter/lib/desktop/pages/desktop_setting_page.dart")
-for old, new in (
-    ("  account,\n", ""),
-    ("    if (!bind.isDisableAccount()) SettingsTabKey.account,\n", ""),
-    ("""        case SettingsTabKey.account:
-          settingTabs.add(
-              _TabInfo(tab, 'Account', Icons.person_outline, Icons.person));
-          break;
-""", ""),
-    ("""        case SettingsTabKey.account:
-          children.add(const _Account());
-          break;
-""", ""),
-):
-    count = desktop_settings.count(old)
-    if count != 1:
-        raise SystemExit(f"ERROR: Flutter Account navigation patch expected one match, got {count}: {old!r}")
-    desktop_settings = desktop_settings.replace(old, new, 1)
-account_widget_pattern = re.compile(
-    r"\nclass _Account extends StatefulWidget\s*\{.*?(?=\nclass _Checkbox extends StatefulWidget)",
-    re.DOTALL,
+replace_exact(
+    "src/ui/index.tis",
+    """                    <div>
+                        <div .title style="flow:horizontal; position:relative; height:1.6em; line-height:1.6em">""",
+    """                    <div>
+                        <div style="width:*; height:72px; horizontal-align:center; margin-bottom:8px">
+                            <img src="res/logo-header.svg" style="width:220px; height:63px;"/>
+                        </div>
+                        <div .title style="flow:horizontal; position:relative; height:1.6em; line-height:1.6em">""",
 )
-desktop_settings, account_widget_count = account_widget_pattern.subn("", desktop_settings, count=1)
-if account_widget_count != 1:
-    raise SystemExit("ERROR: could not remove the Flutter Account settings widget")
-write_text("flutter/lib/desktop/pages/desktop_setting_page.dart", desktop_settings)
 
 # Remove the Powered by link from the Home pane in both desktop interfaces.
 replace_exact(
@@ -646,67 +621,6 @@ for p in (ROOT / "src/lang").rglob("*.rs"):
     if updated != data:
         p.write_text(updated, encoding="utf-8", newline="")
 
-# Remove stale account tokens from profiles created by older SanaDesk/RustDesk builds.
-# This also ensures startup cannot silently call an account API using a saved token.
-replace_exact(
-    "flutter/lib/models/user_model.dart",
-    """  void refreshCurrentUser() async {
-    if (bind.isDisableAccount()) return;
-""",
-    """  void refreshCurrentUser() async {
-    if (bind.isDisableAccount()) {
-      await reset();
-      return;
-    }
-""",
-)
-replace_exact(
-    "src/ui/index.tis",
-    """function refreshCurrentUser() {
-    var token = handler.get_local_option("access_token");
-""",
-    """function refreshCurrentUser() {
-    if (disable_account) {
-        handler.set_local_option("access_token", "");
-        handler.set_local_option("user_info", "");
-        handler.set_local_option("selected-tags", "");
-        return;
-    }
-    var token = handler.get_local_option("access_token");
-""",
-)
-
-# The old footer helper must no longer render or open the vendor/powered-by link.
-replace_exact(
-    "flutter/lib/common.dart",
-    """Widget loadPowered(BuildContext context) {
-  if (bind.mainGetBuildinOption(key: "hide-powered-by-me") == 'Y') {
-    return SizedBox.shrink();
-  }
-  return MouseRegion(
-    cursor: SystemMouseCursors.click,
-    child: GestureDetector(
-      onTap: () {
-        launchUrl(Uri.parse('https://sanacosoft.com/'));
-      },
-      child: Opacity(
-          opacity: 0.5,
-          child: Text(
-            translate("powered_by_me"),
-            overflow: TextOverflow.clip,
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(fontSize: 9, decoration: TextDecoration.underline),
-          )),
-    ),
-  ).marginOnly(top: 6);
-}
-""",
-    """Widget loadPowered(BuildContext context) => const SizedBox.shrink();
-""",
-)
-
 # Verification: fail CI if login/account navigation or old About text survives.
 
 
@@ -735,20 +649,11 @@ checks = {
     "SanaDesk APP_NAME": 'RwLock::new("SanaDesk".to_owned())' in config,
 }
 checks.update({
-    "Core account feature disabled": re.search(
-        r"pub fn is_disable_account\(\) -> bool\s*\{\s*true\s*\}",
-        read_text("libs/hbb_common/src/config.rs"),
-    ) is not None,
-    "Flutter Account tab removed": "SettingsTabKey.account" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
-    "Flutter Account panel removed": "class _Account" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
-    "Flutter shared setting checkbox preserved": "class _Checkbox extends StatefulWidget" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
-    "Flutter login refresh disabled": "if (bind.isDisableAccount()) {" in read_text("flutter/lib/models/user_model.dart"),
-    "Flutter stale account token cleanup": "await reset();" in read_text("flutter/lib/models/user_model.dart")[read_text("flutter/lib/models/user_model.dart").find("void refreshCurrentUser"):read_text("flutter/lib/models/user_model.dart").find("static Map<String, dynamic>? getLocalUserInfo")],
-    "Sciter account startup requests disabled": "if (disable_account) {" in read_text("src/ui/index.tis")[read_text("src/ui/index.tis").find("function refreshCurrentUser()"):read_text("src/ui/index.tis").find("function getHttpHeaders()")],
-    "Address book/group tabs require no login": "!(bind.isDisableAb() || bind.isDisableAccount())" in read_text("flutter/lib/models/peer_tab_model.dart") and "!(bind.isDisableGroupPanel() || bind.isDisableAccount())" in read_text("flutter/lib/models/peer_tab_model.dart"),
-    "Connection notes gated with account disabled": "if (isDefaultConn && !bind.isDisableAccount())" in read_text("flutter/lib/common/widgets/toolbar.dart"),
     "Flutter Home Powered-by link removed": "loadPowered(context)" not in read_text("flutter/lib/desktop/pages/desktop_home_page.dart"),
     "Sciter Home Powered-by link removed": "#powered-by" not in read_text("src/ui/index.tis") and "powered_by_me" not in read_text("src/ui/index.tis"),
+    "Flutter Home logo enlarged": "maxWidth: 360, maxHeight: 100" in read_text("flutter/lib/common.dart"),
+    "Flutter logo source enlarged": '("flutter/assets/logo.png", 120)' in read_text("scripts/apply_sanadesk_branding.py"),
+    "Sciter Home logo added": 'src="res/logo-header.svg"' in read_text("src/ui/index.tis"),
     "Flutter About opens Support": "launchUrlString('" + support_url + "')" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart") and "translate('Support')" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
     "Sciter About opens Support": "url='" + support_url + "'" in read_text("src/ui/index.tis") and 'translate("Support")' in read_text("src/ui/index.tis"),
     "Privacy label removed": "Privacy Statement" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart") and "Privacy Statement" not in read_text("src/ui/index.tis"),
@@ -756,7 +661,8 @@ checks.update({
     "Slogan updated": all("Made with ♥" in p.read_text(encoding="utf-8") for p in (ROOT / "src/lang").rglob("*.rs") if '("Slogan_tip",' in p.read_text(encoding="utf-8")),
     "Language switch retained x86": "class Languages: Reactor.Component" in read_text("src/ui/index.tis"),
     "Language switch retained x64": "Widget language()" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
-})
+    "Account policy left untouched": "pub fn is_disable_account() -> bool {\n    is_some_hard_opton(\"disable-account\")\n}" in read_text("libs/hbb_common/src/config.rs"),
+}})
 if not all(checks.values()):
     raise SystemExit("SanaDesk validation failed: " + repr(checks))
 print(f"SUCCESS: SanaDesk branding and user settings patched; test server={SERVER_ENDPOINT}.")
