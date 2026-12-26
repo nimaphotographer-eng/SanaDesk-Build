@@ -125,7 +125,7 @@ write_text("res/logo-header.svg", header_svg)
 for p in (ROOT / "flutter/lib").rglob("*.dart"):
     data = p.read_text(encoding="utf-8")
     updated = data.replace("RustDesk", "SanaDesk")
-    updated = re.sub(r"https?://(?:[\w.-]+\.)?(?:rustdesk\.com|github\.com)[^\s\"'<>]*", REPO_URL, updated, flags=re.IGNORECASE)
+    updated = re.sub(r"(?:https?://)?(?:[\w.-]+\.)?(?:rustdesk\.com|github\.com)[^\s\"'<>]*", REPO_URL, updated, flags=re.IGNORECASE)
     updated = updated.replace("rustdesk://", "sanadesk://")
     updated = updated.replace("contains('rustdesk')", "contains('sanadesk')")
     if updated != data:
@@ -135,7 +135,7 @@ for p in (ROOT / "flutter/lib").rglob("*.dart"):
 for p in (ROOT / "src/lang").rglob("*.rs"):
     data = p.read_text(encoding="utf-8")
     updated = data.replace("RustDesk", "SanaDesk")
-    updated = re.sub(r"https?://(?:[\w.-]+\.)?(?:rustdesk\.com|github\.com)[^\s\"'<>]*", REPO_URL, updated, flags=re.IGNORECASE)
+    updated = re.sub(r"(?:https?://)?(?:[\w.-]+\.)?(?:rustdesk\.com|github\.com)[^\s\"'<>]*", REPO_URL, updated, flags=re.IGNORECASE)
     if updated != data:
         p.write_text(updated, encoding="utf-8", newline="")
 
@@ -159,7 +159,7 @@ for p in (ROOT / "src/ui").rglob("*"):
         continue
     data = p.read_text(encoding="utf-8")
     updated = data.replace("RustDesk", "SanaDesk")
-    updated = re.sub(r"https?://(?:[\w.-]+\.)?(?:rustdesk\.com|github\.com)[^\s\"'<>]*", REPO_URL, updated, flags=re.IGNORECASE)
+    updated = re.sub(r"(?:https?://)?(?:[\w.-]+\.)?(?:rustdesk\.com|github\.com)[^\s\"'<>]*", REPO_URL, updated, flags=re.IGNORECASE)
     updated = updated.replace("rustdesk://", "sanadesk://")
     updated = updated.replace("url.indexOf('rustdesk')", "url.indexOf('sanadesk')")
     if updated != data:
