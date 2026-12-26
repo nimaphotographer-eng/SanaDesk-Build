@@ -182,7 +182,7 @@ connection_page = read_text("flutter/lib/desktop/pages/connection_page.dart")
 connection_page = connection_page.replace("import 'package:url_launcher/url_launcher_string.dart';\n", "")
 connection_page = connection_page.replace("  final _svcIsUsingPublicServer = true.obs;\n", "")
 guide_method = """  void onUsePublicServerGuide() {
-    const url = "https://rustdesk.com/pricing";
+    const url = "https://github.com/nimaphotographer-eng/SanaDesk-Build";
     canLaunchUrlString(url).then((can) {
       if (can) {
         launchUrlString(url);
