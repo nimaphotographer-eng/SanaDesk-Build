@@ -54,16 +54,7 @@ patch(
     'pub static ref APP_NAME: RwLock<String> = RwLock::new("RustDesk".to_owned());',
     'pub static ref APP_NAME: RwLock<String> = RwLock::new("SanaDesk".to_owned());',
 )
-patch(
-    "flutter/windows/runner/Runner.rc",
-    r'VALUE "FileDescription", "RustDesk Remote Desktop" "\0"',
-    r'VALUE "FileDescription", "SanaDesk Remote Desktop" "\0"',
-)
-patch(
-    "flutter/windows/runner/Runner.rc",
-    r'VALUE "ProductName", "RustDesk" "\0"',
-    r'VALUE "ProductName", "SanaDesk" "\0"',
-)
+# Windows resource metadata is handled by the branding phase.
 for rel, old, new in (
     ("Cargo.toml", 'ProductName = "RustDesk"', 'ProductName = "SanaDesk"'),
     ("Cargo.toml", 'FileDescription = "RustDesk Remote Desktop"', 'FileDescription = "SanaDesk Remote Desktop"'),
