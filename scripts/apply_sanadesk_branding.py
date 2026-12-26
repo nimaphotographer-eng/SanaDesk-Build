@@ -305,6 +305,32 @@ replace_exact(
 """,
 )
 
+# SanaDesk is a user-configurable client, not a centrally managed custom client.
+# Do not mark user preferences read-only just because upstream custom-client
+# overwrite maps contain a key. Unsupported OS/hardware controls remain guarded by
+# their own capability checks in the UI.
+replace_exact(
+    "src/ui_interface.rs",
+    """#[inline]
+pub fn is_option_fixed(key: &str) -> bool {
+    config::OVERWRITE_DISPLAY_SETTINGS
+        .read()
+        .unwrap()
+        .contains_key(key)
+        || config::OVERWRITE_LOCAL_SETTINGS
+            .read()
+            .unwrap()
+            .contains_key(key)
+        || config::OVERWRITE_SETTINGS.read().unwrap().contains_key(key)
+}
+""",
+    """#[inline]
+pub fn is_option_fixed(_key: &str) -> bool {
+    false
+}
+""",
+)
+
 # Lock the shared networking library to the one endpoint compiled for this build.
 # This overrides legacy saved custom-server values and any environment/custom-client
 # server overrides, not just the Settings control.
@@ -478,6 +504,7 @@ checks = {
     "Server UI hidden": "const hideServer = true;" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
     "Sciter server UI hidden": "const hide_server_settings = true;" in read_text("src/ui/index.tis"),
     "Dark theme unlocked": "const isOptFixed = false;" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
+    "Policy locks removed": "pub fn is_option_fixed(_key: &str) -> bool {\\n    false\\n}" in read_text("src/ui_interface.rs").replace("\\r\\n", "\\n"),
     "Portable marker": 'b"sanadesk"' in read_text("libs/portable/src/bin_reader.rs"),
     "No Flutter pricing banner": "setup_server_tip" not in read_text("flutter/lib/desktop/pages/connection_page.dart"),
     "No Sciter pricing banner": "#setup-server" not in read_text("src/ui/index.tis"),
