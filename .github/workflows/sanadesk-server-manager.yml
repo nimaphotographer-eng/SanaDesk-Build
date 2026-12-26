@@ -1,0 +1,74 @@
+name: SanaDesk Server Manager Windows x64
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/sanadesk-server-manager
+    paths:
+      - 'server-manager/**'
+      - '.github/workflows/sanadesk-server-manager.yml'
+      - 'branding-assets/SanaDesk-Icon-256.png.b64'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sanadesk-server-manager-x64
+  cancel-in-progress: true
+
+jobs:
+  build-manager:
+    name: Build SanaDesk Server Manager x64
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: Checkout SanaDesk build configuration
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Windows Forms manager
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          msbuild server-manager\SanaDeskServerManager.csproj /m /t:Rebuild /p:Configuration=Release /p:Platform=x64 /verbosity:minimal
+          if ($LASTEXITCODE -ne 0) { throw 'SanaDesk Server Manager compilation failed' }
+          $exe = 'server-manager\bin\x64\Release\SanaDesk-Server-Manager.exe'
+          if (!(Test-Path -LiteralPath $exe)) { throw "Manager executable not found: $exe" }
+
+      - name: Package manager and SanaDesk brand asset
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'artifacts\SanaDesk-Server-Manager-Windows-x64'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item 'server-manager\bin\x64\Release\SanaDesk-Server-Manager.exe' (Join-Path $out 'SanaDesk-Server-Manager.exe') -Force
+          Copy-Item 'server-manager\README.txt' (Join-Path $out 'README.txt') -Force
+          $iconBytes = [Convert]::FromBase64String((Get-Content -LiteralPath 'branding-assets\SanaDesk-Icon-256.png.b64' -Raw).Trim())
+          [System.IO.File]::WriteAllBytes((Join-Path $out 'SanaDesk-Icon.png'), $iconBytes)
+
+          $stream = [System.IO.File]::OpenRead((Join-Path $out 'SanaDesk-Server-Manager.exe'))
+          $reader = [System.IO.BinaryReader]::new($stream)
+          try {
+            if ($reader.ReadUInt16() -ne 0x5A4D) { throw 'Invalid manager executable MZ signature' }
+            $stream.Position = 0x3C
+            $peOffset = $reader.ReadInt32()
+            $stream.Position = $peOffset
+            if ($reader.ReadUInt32() -ne 0x00004550) { throw 'Invalid manager PE signature' }
+            if ($reader.ReadUInt16() -ne 0x8664) { throw 'Manager executable is not x64' }
+          } finally { $reader.Dispose() }
+
+          $hash = (Get-FileHash -LiteralPath (Join-Path $out 'SanaDesk-Server-Manager.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
+          "SHA256: $hash" | Set-Content -LiteralPath (Join-Path $out 'SHA256.txt') -Encoding ascii
+
+      - name: Upload SanaDesk Server Manager
+        uses: actions/upload-artifact@v4
+        with:
+          name: SanaDesk-Server-Manager-Windows-x64
+          path: artifacts\SanaDesk-Server-Manager-Windows-x64\*
+          if-no-files-found: error
+          retention-days: 14
