@@ -141,14 +141,21 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           # This 2023 nightly is pinned for legacy Tauri/proc-macro2 compatibility.
-          # Cargo.lock v4 is only needed for Git source URL serialization. This pinned
-          # lockfile has no Git dependencies, so downgrade only its format marker to v3.
+          # The pinned lockfile contains registry dependencies only; changing its
+          # format marker from v4 to v3 preserves the dependency graph for old Cargo.
           $lockPath = 'Cargo.lock'
           $lockText = [System.IO.File]::ReadAllText((Resolve-Path -LiteralPath $lockPath))
-          if ($lockText -match '(?m)^source = "git\\+') {
+          if ($lockText.Contains('source = "git+')) {
             throw 'Cannot safely downgrade Cargo.lock: Git dependencies are present'
           }
-          if ($lockText -notmatch '(?m)^version = 4
+          $lockLines = $lockText -split "`r?`n"
+          if ($lockLines.Count -lt 3 -or $lockLines[2] -ne 'version = 4') {
+            throw 'Unexpected UI Cargo.lock format; expected version 4'
+          }
+          $lockLines[2] = 'version = 3'
+          $lockText = [string]::Join([Environment]::NewLine, $lockLines)
+          [System.IO.File]::WriteAllText((Resolve-Path -LiteralPath $lockPath), $lockText, [System.Text.UTF8Encoding]::new($false))
+          rustup run nightly-2023-06-27 cargo build --release --target=x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw 'Upstream Tauri desktop UI compilation failed' }
           $manager = 'target\x86_64-pc-windows-msvc\release\sanadesk_server.exe'
           if (!(Test-Path -LiteralPath $manager)) { throw "SanaDesk desktop UI executable was not generated: $manager" }
