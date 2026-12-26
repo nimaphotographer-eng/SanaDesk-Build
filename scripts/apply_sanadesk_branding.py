@@ -17,7 +17,7 @@ if ROOT is None or not ROOT.is_dir():
     raise SystemExit("Usage: python apply_sanadesk_branding.py <source-directory>")
 
 SCRIPT_ROOT = Path(__file__).resolve().parent.parent
-ASSET_B64 = SCRIPT_ROOT / "branding-assets" / "SanaDesk-Icon-96.png.b64"
+ASSET_B64 = SCRIPT_ROOT / "branding-assets" / "SanaDesk-Icon-384.png.b64"
 SERVER_HOST = os.environ.get("SANADESK_SERVER_IP", "192.168.20.36").strip()
 SERVER_ENDPOINT = f"{SERVER_HOST}:9950"
 PUBLIC_KEY = "O6BC7iQktLTrYsCQlYx4l5AcDtYfl3gHrzFByjRDzC4="
@@ -63,8 +63,8 @@ try:
     master = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
 except Exception as exc:
     raise SystemExit(f"ERROR: invalid SanaDesk artwork payload: {exc}")
-if master.size != (96, 96):
-    raise SystemExit(f"ERROR: expected a 96x96 SanaDesk image source, got {master.size}")
+if master.size != (384, 384):
+    raise SystemExit(f"ERROR: expected a 384x384 SanaDesk image source, got {master.size}")
 if master.getbbox() is None:
     raise SystemExit("ERROR: SanaDesk artwork is fully transparent")
 
