@@ -166,6 +166,8 @@ jobs:
           @echo off
           setlocal EnableExtensions
           cd /d "%~dp0"
+          set "SANADESK_HOME=%~dp0"
+          if "%SANADESK_HOME:~-1%"=="\" set "SANADESK_HOME=%SANADESK_HOME:~0,-1%"
           net session >nul 2>&1
           if errorlevel 1 (
             echo Administrator permission is required. Requesting elevation...
@@ -206,7 +208,7 @@ jobs:
           if errorlevel 1 goto install_failed
           "%~dp0nssm.exe" set SanaDesk-Relay DisplayName "SanaDesk Relay Server"
           "%~dp0nssm.exe" set SanaDesk-Relay Description "SanaDesk encrypted remote desktop relay service."
-          "%~dp0nssm.exe" set SanaDesk-Relay AppDirectory "%~dp0"
+          "%~dp0nssm.exe" set SanaDesk-Relay AppDirectory "%SANADESK_HOME%"
           "%~dp0nssm.exe" set SanaDesk-Relay Start SERVICE_AUTO_START
           "%~dp0nssm.exe" set SanaDesk-Relay AppExit Default Restart
           "%~dp0nssm.exe" set SanaDesk-Relay AppRestartDelay 5000
@@ -223,7 +225,7 @@ jobs:
           if errorlevel 1 goto install_failed
           "%~dp0nssm.exe" set SanaDesk-ID DisplayName "SanaDesk ID Server"
           "%~dp0nssm.exe" set SanaDesk-ID Description "SanaDesk ID and rendezvous service."
-          "%~dp0nssm.exe" set SanaDesk-ID AppDirectory "%~dp0"
+          "%~dp0nssm.exe" set SanaDesk-ID AppDirectory "%SANADESK_HOME%"
           "%~dp0nssm.exe" set SanaDesk-ID Start SERVICE_AUTO_START
           "%~dp0nssm.exe" set SanaDesk-ID DependOnService SanaDesk-Relay
           "%~dp0nssm.exe" set SanaDesk-ID AppExit Default Restart
