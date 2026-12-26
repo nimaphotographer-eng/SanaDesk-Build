@@ -17,6 +17,8 @@ logs\                     Service output/error logs
 SanaDesk-Icon.png         SanaDesk brand artwork
 LICENSE                   Upstream server license
 
+An existing root .env file is not included or overwritten by this package.
+
 Install / upgrade in an existing SanaDesk server folder
 --------------------------------------------------------
 1. Back up the current id_ed25519 and id_ed25519.pub files.
@@ -40,7 +42,7 @@ UI functions
 ------------
 - Service menu and system tray: Start, Stop, Restart and Exit GUI.
 - Logs menu: SanaDesk-ID.out/.err and SanaDesk-Relay.out/.err.
-- Configuration menu: open and edit .env (Ctrl+S saves and restarts services).
+- Configuration menu: open and edit the root .env (Ctrl+S saves and restarts services). If it does not exist, the UI shows SanaDesk defaults and creates it only when you save.
 - Auto-scroll for live logs.
 
 Network
