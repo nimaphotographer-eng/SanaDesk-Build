@@ -13,6 +13,7 @@ on:
     paths:
       - 'scripts/apply_sanadesk_server_defaults.py'
       - 'scripts/apply_sanadesk_server_ui_branding.py'
+      - 'scripts/patch_sanadesk_server_dashboard.py'
       - 'scripts/prepare_sanadesk_server_ui_icons.py'
       - 'server-gui/**'
       - '.github/workflows/sanadesk-server-upstream-gui.yml'
@@ -99,6 +100,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Upstream SanaDesk UI branding patch failed' }
           python scripts\prepare_sanadesk_server_ui_icons.py branding-assets\SanaDesk-Icon-384.png.b64 server-source\ui\icons
           if ($LASTEXITCODE -ne 0) { throw 'SanaDesk Tauri icon generation failed' }
+          python scripts\patch_sanadesk_server_dashboard.py server-source
+          if ($LASTEXITCODE -ne 0) { throw 'SanaDesk dashboard patch failed' }
 
       - name: Build SanaDesk ID and Relay server binaries
         shell: pwsh
@@ -129,7 +132,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          rustup toolchain install nightly --profile minimal --target x86_64-pc-windows-msvc
+          rustup toolchain install nightly-2023-06-27 --profile minimal --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw 'Nightly Rust toolchain installation failed' }
 
       - name: Build original SanaDesk Server desktop application
@@ -137,7 +140,7 @@ jobs:
         working-directory: server-source\ui
         run: |
           $ErrorActionPreference = 'Stop'
-          rustup run nightly cargo build --release --target=x86_64-pc-windows-msvc
+          rustup run nightly-2023-06-27 cargo build --release --target=x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw 'Upstream Tauri desktop UI compilation failed' }
           $manager = 'target\x86_64-pc-windows-msvc\release\sanadesk_server.exe'
           if (!(Test-Path -LiteralPath $manager)) { throw "SanaDesk desktop UI executable was not generated: $manager" }
