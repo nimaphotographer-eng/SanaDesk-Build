@@ -48,7 +48,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           Copy-Item 'server-manager\bin\x64\Release\SanaDesk-Server-Manager.exe' (Join-Path $out 'SanaDesk-Server-Manager.exe') -Force
           Copy-Item 'server-manager\README.txt' (Join-Path $out 'README.txt') -Force
-          $iconBytes = [Convert]::FromBase64String((Get-Content -LiteralPath 'branding-assets\SanaDesk-Icon-256.png.b64' -Raw).Trim())
+          $iconBytes = [Convert]::FromBase64String((Get-Content -LiteralPath 'branding-assets\SanaDesk-Icon-384.png.b64' -Raw).Trim())
           [System.IO.File]::WriteAllBytes((Join-Path $out 'SanaDesk-Icon.png'), $iconBytes)
 
           $stream = [System.IO.File]::OpenRead((Join-Path $out 'SanaDesk-Server-Manager.exe'))
