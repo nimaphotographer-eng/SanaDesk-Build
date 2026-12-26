@@ -279,10 +279,17 @@ nsi_map = {
     'program="$INSTDIR\\bin\\hbbs.exe"': 'program="$INSTDIR\\bin\\SanaDesk-ID.exe"',
     'program="$INSTDIR\\bin\\hbbr.exe"': 'program="$INSTDIR\\bin\\SanaDesk-Relay.exe"',
 }
+expected_nsi_counts = {
+    "nsExec::Exec 'sc stop hbbr'": 2,
+    "nsExec::Exec 'sc stop hbbs'": 2,
+    'program="$INSTDIR\\bin\\hbbs.exe"': 2,
+    'program="$INSTDIR\\bin\\hbbr.exe"': 2,
+}
 for old, new in nsi_map.items():
     count = nsi.count(old)
-    if count != 1:
-        raise SystemExit(f"{nsi_path}: expected one occurrence, found {count}: {old!r}")
+    expected = expected_nsi_counts.get(old, 1)
+    if count != expected:
+        raise SystemExit(f"{nsi_path}: expected {expected} occurrence(s), found {count}: {old!r}")
     nsi = nsi.replace(old, new)
 write(nsi_path, nsi)
 
