@@ -176,91 +176,70 @@ service_control = service_control.replace(
 write_text("flutter/windows/runner/service_control.h", service_control)
 
 # Remove the upstream "set up your own server" upsell and pricing link entirely.
-# The build already includes the configured SanaDesk server; the status UI must not
-# invite users to buy or configure another provider's service.
+# SanaDesk's server is supplied by the build; the client must show only connection status.
 connection_page = read_text("flutter/lib/desktop/pages/connection_page.dart")
 connection_page = connection_page.replace("import 'package:url_launcher/url_launcher_string.dart';\n", "")
 connection_page = connection_page.replace("  final _svcIsUsingPublicServer = true.obs;\n", "")
-guide_method = """  void onUsePublicServerGuide() {
-    const url = "https://github.com/nimaphotographer-eng/SanaDesk-Build";
-    canLaunchUrlString(url).then((can) {
-      if (can) {
-        launchUrlString(url);
-      }
-    });
-  }
 
-"""
-if connection_page.count(guide_method) != 1:
+guide_method_pattern = re.compile(
+    r"  void onUsePublicServerGuide\(\) \{\n.*?\n  \}\n\n", re.DOTALL
+)
+connection_page, method_count = guide_method_pattern.subn("", connection_page, count=1)
+if method_count != 1:
     raise SystemExit("ERROR: expected one server pricing guide method in Flutter UI")
-connection_page = connection_page.replace(guide_method, "", 1)
 
-guide_widget = """    setupServerWidget() => Flexible(
-          child: Offstage(
-            offstage: !(!_svcStopped.value &&
-                stateGlobal.svcStatus.value == SvcStatus.ready &&
-                _svcIsUsingPublicServer.value),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Text(', ', style: TextStyle(fontSize: em)),
-                Flexible(
-                  child: InkWell(
-                    onTap: onUsePublicServerGuide,
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            translate('setup_server_tip'),
-                            style: TextStyle(
-                                decoration: TextDecoration.underline,
-                                fontSize: em),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              ],
-            ),
-          ),
-        );
-
-"""
-if connection_page.count(guide_widget) != 1:
+guide_widget_pattern = re.compile(
+    r"    setupServerWidget\(\) => Flexible\(\n.*?^        \);\n\n",
+    re.MULTILINE | re.DOTALL,
+)
+connection_page, widget_count = guide_widget_pattern.subn("", connection_page, count=1)
+if widget_count != 1:
     raise SystemExit("ERROR: expected one setup-server promotion widget in Flutter UI")
-connection_page = connection_page.replace(guide_widget, "", 1)
-connection_page = connection_page.replace("            // ready && public\n            // No need to show the guide if is custom client.\n            if (!isIncomingOnly) setupServerWidget(),\n", "")
+
+connection_page, call_count = re.subn(
+    r"^\s*// ready && public\n\s*// No need to show the guide if is custom client\.\n\s*if \(!isIncomingOnly\) setupServerWidget\(\),\n",
+    "",
+    connection_page,
+    count=1,
+    flags=re.MULTILINE,
+)
+if call_count != 1:
+    raise SystemExit("ERROR: expected one setup-server widget call in Flutter UI")
+
 connection_page = connection_page.replace(
     "    _svcIsUsingPublicServer.value = await bind.mainIsUsingPublicServer();\n", ""
 )
-if "setupServerWidget" in connection_page or "onUsePublicServerGuide" in connection_page or "rustdesk.com/pricing" in connection_page:
-    raise SystemExit("ERROR: Flutter pricing promotion remains after removal")
+if any(token in connection_page for token in (
+    "setupServerWidget", "onUsePublicServerGuide", "rustdesk.com/pricing",
+    "setup_server_tip", "url_launcher_string",
+)):
+    raise SystemExit("ERROR: Flutter server promotion or pricing link remains")
 write_text("flutter/lib/desktop/pages/connection_page.dart", connection_page)
 
-# The Windows 7 Sciter client has the equivalent inline status upsell.
-replace_exact(
-    "src/ui/index.tis",
-    """        if (!handler.using_public_server()) return translate('Ready');
+# The Windows 7 Sciter client has the equivalent status upsell and click handler.
+sciter_ui = read_text("src/ui/index.tis")
+old_status = """        if (!handler.using_public_server()) return translate('Ready');
         return <span>{translate("Ready")}, <span .link #setup-server>{translate("setup_server_tip")}</span></span>;
-""",
-    """        return translate('Ready');
-""",
+"""
+if sciter_ui.count(old_status) != 1:
+    raise SystemExit("ERROR: expected one Sciter server upsell status block")
+sciter_ui = sciter_ui.replace(old_status, "        return translate('Ready');\n", 1)
+setup_click_pattern = re.compile(
+    r"    event click \\\$\\(#setup-server\\) \\(\\) \\{\n.*?\n    \\}\n",
+    re.DOTALL,
 )
-replace_exact(
-    "src/ui/index.tis",
-    """    event click $(#setup-server) () {
-        handler.open_url("https://github.com/nimaphotographer-eng/SanaDesk-Build");
-    }
-""",
-    "",
-)
+sciter_ui, click_count = setup_click_pattern.subn("", sciter_ui, count=1)
+if click_count != 1:
+    raise SystemExit("ERROR: expected one Sciter pricing-link click handler")
+if "#setup-server" in sciter_ui or "setup_server_tip" in sciter_ui:
+    raise SystemExit("ERROR: Sciter server promotion remains")
+write_text("src/ui/index.tis", sciter_ui)
 
-# Remove the unused promotional translation entry from all locales so its text is
-# not bundled into the application resources.
+# Remove the unused promotional translation entry from all locales so its sentence
+# is not bundled into user-visible resources.
 for p in (ROOT / "src/lang").rglob("*.rs"):
     data = p.read_text(encoding="utf-8")
-    updated = re.sub(r'^\\s*\\("setup_server_tip",.*\\n', "", data, flags=re.MULTILINE)
+    updated = re.sub(r'^\s*\("setup_server_tip",.*\n', "", data, flags=re.MULTILINE)
     if updated != data:
         p.write_text(updated, encoding="utf-8", newline="")
 
@@ -299,6 +278,33 @@ replace_exact(
     "flutter/lib/models/native_model.dart",
     "DynamicLibrary.open('librustdesk.dll')",
     "DynamicLibrary.open('SanaDeskCore.dll')",
+)
+
+# Prevent config files or signed custom-client metadata from overriding the
+# server endpoint compiled into a SanaDesk build. This is separate from hiding
+# the Settings UI and is shared by the x86 and x64 clients.
+replace_exact(
+    "src/common.rs",
+    """pub fn get_custom_rendezvous_server(custom: String) -> String {
+    #[cfg(windows)]
+    if let Ok(lic) = crate::platform::windows::get_license_from_exe_name() {
+        if !lic.host.is_empty() {
+            return lic.host.clone();
+        }
+    }
+    if !custom.is_empty() {
+        return custom;
+    }
+    if !config::PROD_RENDEZVOUS_SERVER.read().unwrap().is_empty() {
+        return config::PROD_RENDEZVOUS_SERVER.read().unwrap().clone();
+    }
+    "".to_owned()
+}
+""",
+    """pub fn get_custom_rendezvous_server(_custom: String) -> String {
+    String::new()
+}
+""",
 )
 
 # Prevent a typed peer ID such as "<id>@other-server?key=..." from overriding
@@ -407,6 +413,10 @@ checks = {
     "Sciter server UI hidden": "const hide_server_settings = true;" in read_text("src/ui/index.tis"),
     "Dark theme unlocked": "const isOptFixed = false;" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
     "Portable marker": 'b"sanadesk"' in read_text("libs/portable/src/bin_reader.rs"),
+    "No Flutter pricing banner": "setup_server_tip" not in read_text("flutter/lib/desktop/pages/connection_page.dart"),
+    "No Sciter pricing banner": "#setup-server" not in read_text("src/ui/index.tis"),
+    "No pricing URL in Flutter UI": "rustdesk.com/pricing" not in read_text("flutter/lib/desktop/pages/connection_page.dart"),
+    "Custom rendezvous override disabled": 'pub fn get_custom_rendezvous_server(_custom: String) -> String {' in read_text("src/common.rs"),
     "SanaDesk APP_NAME": 'RwLock::new("SanaDesk".to_owned())' in config,
 }
 if not all(checks.values()):
