@@ -154,7 +154,9 @@ for rel, message in id_help.items():
     write_text(rel, text)
 
 # Sciter UI (x86 / Windows 7): text, help links, website and URI scheme.
-for p in (ROOT / "src/ui").rglob("*.tis"):
+for p in (ROOT / "src/ui").rglob("*"):
+    if not p.is_file() or p.suffix.lower() not in (".tis", ".rs"):
+        continue
     data = p.read_text(encoding="utf-8")
     updated = data.replace("RustDesk", "SanaDesk")
     updated = re.sub(r"https?://(?:[\w.-]+\.)?(?:rustdesk\.com|github\.com)[^\s\"'<>]*", REPO_URL, updated, flags=re.IGNORECASE)
