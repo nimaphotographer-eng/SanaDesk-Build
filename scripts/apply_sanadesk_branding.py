@@ -528,7 +528,7 @@ for old, new in (
         raise SystemExit(f"ERROR: Flutter Account navigation patch expected one match, got {count}: {old!r}")
     desktop_settings = desktop_settings.replace(old, new, 1)
 account_widget_pattern = re.compile(
-    r"\nclass _Account extends StatefulWidget\s*\{.*?(?=\nclass _Printer extends StatefulWidget)",
+    r"\nclass _Account extends StatefulWidget\s*\{.*?(?=\nclass _Checkbox extends StatefulWidget)",
     re.DOTALL,
 )
 desktop_settings, account_widget_count = account_widget_pattern.subn("", desktop_settings, count=1)
@@ -711,6 +711,7 @@ checks.update({
     ) is not None,
     "Flutter Account tab removed": "SettingsTabKey.account" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
     "Flutter Account panel removed": "class _Account" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
+    "Flutter shared setting checkbox preserved": "class _Checkbox extends StatefulWidget" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
     "Flutter login refresh disabled": "if (bind.isDisableAccount()) return;" in read_text("flutter/lib/models/user_model.dart"),
     "Address book/group tabs require no login": "!(bind.isDisableAb() || bind.isDisableAccount())" in read_text("flutter/lib/models/peer_tab_model.dart") and "!(bind.isDisableGroupPanel() || bind.isDisableAccount())" in read_text("flutter/lib/models/peer_tab_model.dart"),
     "Connection notes gated with account disabled": "if (isDefaultConn && !bind.isDisableAccount())" in read_text("flutter/lib/common/widgets/toolbar.dart"),
