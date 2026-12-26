@@ -193,7 +193,7 @@ impl Database {
     ) -> ResultType<Vec<u8>> {
         let guid = uuid::Uuid::new_v4().as_bytes().to_vec();
         sqlx::query("insert into peer(guid, id, uuid, pk, info) values(?, ?, ?, ?, ?)")
-            .bind(&guid)
+            .bind(guid.as_slice())
             .bind(id)
             .bind(uuid)
             .bind(pk)
@@ -214,7 +214,7 @@ impl Database {
             .bind(id)
             .bind(pk)
             .bind(info)
-            .bind(guid)
+            .bind(guid.as_slice())
             .execute(self.pool.get().await?.deref_mut())
             .await?;
         Ok(())
