@@ -24,9 +24,11 @@ Install / upgrade in an existing SanaDesk server folder
    D:\Rust). Allow SanaDesk-Server.exe, the bin folder and service folder to
    be added/replaced. Do NOT overwrite or delete the current key files.
 3. Run SanaDesk-Server.exe as Administrator.
-4. Use the original SanaDesk Server tray/menu controls. Choose Service > Start
-   to register/recreate SanaDesk-Relay first and SanaDesk-ID second. Both
-   services are configured for Automatic startup; ID depends on Relay.
+4. For the first migration from an already-running SanaDesk package, choose
+   Service > Stop once, then Service > Start. Stop removes the old service
+   registrations; Start recreates SanaDesk-Relay first and SanaDesk-ID second
+   using the new bin\ executables. Both services are configured for Automatic
+   startup; ID depends on Relay.
 5. The GUI can be closed to the system tray; the Windows services continue
    running independently.
 
