@@ -206,7 +206,8 @@ jobs:
           "%~dp0nssm.exe" set SanaDesk-Relay AppRotateBytes 10485760
 
           echo Installing SanaDesk ID service...
-          "%~dp0nssm.exe" install SanaDesk-ID "%~dp0SanaDesk-ID.exe" -p 9950 -r "$($env:SANADESK_SERVER_IP):9951"
+          set "SANADESK_SERVER_IP=__SANADESK_SERVER_IP__"
+          "%~dp0nssm.exe" install SanaDesk-ID "%~dp0SanaDesk-ID.exe" -p 9950 -r "%SANADESK_SERVER_IP%:9951"
           if errorlevel 1 goto install_failed
           "%~dp0nssm.exe" set SanaDesk-ID DisplayName "SanaDesk ID Server"
           "%~dp0nssm.exe" set SanaDesk-ID Description "SanaDesk ID and rendezvous service."
@@ -250,6 +251,7 @@ jobs:
           pause
           exit /b 10
           '@
+          $installScript = $installScript.Replace('__SANADESK_SERVER_IP__', $env:SANADESK_SERVER_IP)
           Set-Content -LiteralPath (Join-Path $out 'Install-SanaDesk-Services.cmd') -Value $installScript -Encoding ascii
 
           $uninstallScript = @'
