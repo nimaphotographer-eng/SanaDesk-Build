@@ -40,6 +40,10 @@ replace_once(
     '"$RESOURCE/.env",\n          "$RESOURCE/logs/*"',
 )
 replace_once("ui/Cargo.toml", 'description = "rustdesk server gui"', 'description = "SanaDesk server desktop manager"')
+replace_once("ui/Cargo.toml", 'name = "rustdesk_server"', 'name = "sanadesk_server"')
+replace_once("ui/Cargo.toml", 'authors = ["elilchen"]', 'authors = ["SanaDesk"]')
+replace_once("ui/src/main.rs", "use rustdesk_server::{", "use sanadesk_server::{")
+replace_once("Cargo.toml", 'authors = ["rustdesk <info@rustdesk.com>"]', 'authors = ["SanaDesk"]')
 replace_once("ui/html/package.json", '"name": "rustdesk_server"', '"name": "sanadesk-server"')
 
 replace_once(
