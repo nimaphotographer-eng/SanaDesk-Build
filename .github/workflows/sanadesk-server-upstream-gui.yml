@@ -140,9 +140,176 @@ jobs:
         working-directory: server-source\ui
         run: |
           $ErrorActionPreference = 'Stop'
-          # This 2023 nightly is pinned for the legacy Tauri/proc-macro2 compatibility.
-          # The upstream lockfile is V4, so explicitly enable Cargo's experimental reader.
-          rustup run nightly-2023-06-27 cargo -Znext-lockfile-bump build --release --target=x86_64-pc-windows-msvc
+          # This 2023 nightly is pinned for legacy Tauri/proc-macro2 compatibility.
+          # Cargo.lock v4 is only needed for Git source URL serialization. This pinned
+          # lockfile has no Git dependencies, so downgrade only its format marker to v3.
+          $lockPath = 'Cargo.lock'
+          $lockText = [System.IO.File]::ReadAllText((Resolve-Path -LiteralPath $lockPath))
+          if ($lockText -match '(?m)^source = "git\\+') {
+            throw 'Cannot safely downgrade Cargo.lock: Git dependencies are present'
+          }
+          if ($lockText -notmatch '(?m)^version = 4
+          if ($LASTEXITCODE -ne 0) { throw 'Upstream Tauri desktop UI compilation failed' }
+          $manager = 'target\x86_64-pc-windows-msvc\release\sanadesk_server.exe'
+          if (!(Test-Path -LiteralPath $manager)) { throw "SanaDesk desktop UI executable was not generated: $manager" }
+          if ((Get-Item -LiteralPath $manager).Length -lt 1MB) { throw 'SanaDesk desktop UI executable is unexpectedly small' }
+
+      - name: Package SanaDesk server with the original graphical UI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path $env:GITHUB_WORKSPACE 'server-source'
+          $release = Join-Path $source 'target\x86_64-pc-windows-msvc\release'
+          $uiRelease = Join-Path $source 'ui\target\x86_64-pc-windows-msvc\release'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'artifacts\SanaDesk-Server-Windows-x64'
+          New-Item -ItemType Directory -Force -Path (Join-Path $out 'bin') | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $out 'service') | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $out 'logs') | Out-Null
+
+          Copy-Item (Join-Path $uiRelease 'sanadesk_server.exe') (Join-Path $out 'SanaDesk-Server.exe') -Force
+          Copy-Item (Join-Path $release 'hbbs.exe') (Join-Path $out 'bin\SanaDesk-ID.exe') -Force
+          Copy-Item (Join-Path $release 'hbbr.exe') (Join-Path $out 'bin\SanaDesk-Relay.exe') -Force
+          Copy-Item (Join-Path $source 'ui\setup\service\run.cmd') (Join-Path $out 'service\run.cmd') -Force
+          Copy-Item (Join-Path $source 'LICENSE') (Join-Path $out 'LICENSE') -Force
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'server-gui\README.txt') (Join-Path $out 'README.txt') -Force
+
+          # Official NSSM x64 build pinned to the SHA256 from Microsoft's WinGet manifest.
+          $nssmZip = Join-Path $env:RUNNER_TEMP 'nssm-2.24-101-g897c7ad.zip'
+          Invoke-WebRequest -Uri 'https://nssm.cc/ci/nssm-2.24-101-g897c7ad.zip' -OutFile $nssmZip
+          $nssmHash = (Get-FileHash -LiteralPath $nssmZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($nssmHash -ne '99f5045fffbffb745d67fe3a065a953c4a3d9c253b868892d9b685b0ee7d07b8') {
+            throw "NSSM SHA256 mismatch: $nssmHash"
+          }
+          $nssmExtract = Join-Path $env:RUNNER_TEMP 'nssm-2.24-101'
+          Expand-Archive -LiteralPath $nssmZip -DestinationPath $nssmExtract -Force
+          $nssmSource = Join-Path $nssmExtract 'nssm-2.24-101-g897c7ad\win64\nssm.exe'
+          if (!(Test-Path -LiteralPath $nssmSource)) { throw 'Pinned x64 NSSM executable was not found' }
+          Copy-Item -LiteralPath $nssmSource -Destination (Join-Path $out 'service\nssm.exe') -Force
+
+          $iconBytes = [Convert]::FromBase64String((Get-Content -LiteralPath 'branding-assets\SanaDesk-Icon-384.png.b64' -Raw).Trim())
+          [System.IO.File]::WriteAllBytes((Join-Path $out 'SanaDesk-Icon.png'), $iconBytes)
+
+          function Assert-X64Pe([string]$Path) {
+            $stream = [System.IO.File]::OpenRead($Path)
+            $reader = [System.IO.BinaryReader]::new($stream)
+            try {
+              if ($reader.ReadUInt16() -ne 0x5A4D) { throw "Invalid MZ signature: $Path" }
+              $stream.Position = 0x3C
+              $offset = $reader.ReadInt32()
+              if ($offset -lt 64 -or $offset -gt ($stream.Length - 6)) { throw "Invalid PE offset: $Path" }
+              $stream.Position = $offset
+              if ($reader.ReadUInt32() -ne 0x00004550) { throw "Invalid PE signature: $Path" }
+              if ($reader.ReadUInt16() -ne 0x8664) { throw "Expected x64 executable: $Path" }
+            } finally { $reader.Dispose() }
+          }
+          foreach ($path in @(
+            (Join-Path $out 'SanaDesk-Server.exe'),
+            (Join-Path $out 'bin\SanaDesk-ID.exe'),
+            (Join-Path $out 'bin\SanaDesk-Relay.exe'),
+            (Join-Path $out 'service\nssm.exe')
+          )) { Assert-X64Pe $path }
+
+          $hashLines = @()
+          Get-ChildItem -LiteralPath $out -File -Recurse | Sort-Object FullName | ForEach-Object {
+            $relative = $_.FullName.Substring($out.Length + 1)
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $hashLines += "$hash  $relative"
+          }
+          $hashLines | Set-Content -LiteralPath (Join-Path $out 'SHA256.txt') -Encoding ascii
+
+          Compress-Archive -Path (Join-Path $out '*') -DestinationPath (Join-Path $env:GITHUB_WORKSPACE 'artifacts\SanaDesk-Server-Windows-x64.zip') -CompressionLevel Optimal -Force
+
+      - name: Upload SanaDesk server and original desktop UI
+        uses: actions/upload-artifact@v4
+        with:
+          name: SanaDesk-Server-Windows-x64
+          path: artifacts\SanaDesk-Server-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
+) {
+            throw 'Unexpected UI Cargo.lock format; expected version 4'
+          }
+          $lockText = [regex]::Replace($lockText, '(?m)^version = 4
+          if ($LASTEXITCODE -ne 0) { throw 'Upstream Tauri desktop UI compilation failed' }
+          $manager = 'target\x86_64-pc-windows-msvc\release\sanadesk_server.exe'
+          if (!(Test-Path -LiteralPath $manager)) { throw "SanaDesk desktop UI executable was not generated: $manager" }
+          if ((Get-Item -LiteralPath $manager).Length -lt 1MB) { throw 'SanaDesk desktop UI executable is unexpectedly small' }
+
+      - name: Package SanaDesk server with the original graphical UI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path $env:GITHUB_WORKSPACE 'server-source'
+          $release = Join-Path $source 'target\x86_64-pc-windows-msvc\release'
+          $uiRelease = Join-Path $source 'ui\target\x86_64-pc-windows-msvc\release'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'artifacts\SanaDesk-Server-Windows-x64'
+          New-Item -ItemType Directory -Force -Path (Join-Path $out 'bin') | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $out 'service') | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $out 'logs') | Out-Null
+
+          Copy-Item (Join-Path $uiRelease 'sanadesk_server.exe') (Join-Path $out 'SanaDesk-Server.exe') -Force
+          Copy-Item (Join-Path $release 'hbbs.exe') (Join-Path $out 'bin\SanaDesk-ID.exe') -Force
+          Copy-Item (Join-Path $release 'hbbr.exe') (Join-Path $out 'bin\SanaDesk-Relay.exe') -Force
+          Copy-Item (Join-Path $source 'ui\setup\service\run.cmd') (Join-Path $out 'service\run.cmd') -Force
+          Copy-Item (Join-Path $source 'LICENSE') (Join-Path $out 'LICENSE') -Force
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'server-gui\README.txt') (Join-Path $out 'README.txt') -Force
+
+          # Official NSSM x64 build pinned to the SHA256 from Microsoft's WinGet manifest.
+          $nssmZip = Join-Path $env:RUNNER_TEMP 'nssm-2.24-101-g897c7ad.zip'
+          Invoke-WebRequest -Uri 'https://nssm.cc/ci/nssm-2.24-101-g897c7ad.zip' -OutFile $nssmZip
+          $nssmHash = (Get-FileHash -LiteralPath $nssmZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($nssmHash -ne '99f5045fffbffb745d67fe3a065a953c4a3d9c253b868892d9b685b0ee7d07b8') {
+            throw "NSSM SHA256 mismatch: $nssmHash"
+          }
+          $nssmExtract = Join-Path $env:RUNNER_TEMP 'nssm-2.24-101'
+          Expand-Archive -LiteralPath $nssmZip -DestinationPath $nssmExtract -Force
+          $nssmSource = Join-Path $nssmExtract 'nssm-2.24-101-g897c7ad\win64\nssm.exe'
+          if (!(Test-Path -LiteralPath $nssmSource)) { throw 'Pinned x64 NSSM executable was not found' }
+          Copy-Item -LiteralPath $nssmSource -Destination (Join-Path $out 'service\nssm.exe') -Force
+
+          $iconBytes = [Convert]::FromBase64String((Get-Content -LiteralPath 'branding-assets\SanaDesk-Icon-384.png.b64' -Raw).Trim())
+          [System.IO.File]::WriteAllBytes((Join-Path $out 'SanaDesk-Icon.png'), $iconBytes)
+
+          function Assert-X64Pe([string]$Path) {
+            $stream = [System.IO.File]::OpenRead($Path)
+            $reader = [System.IO.BinaryReader]::new($stream)
+            try {
+              if ($reader.ReadUInt16() -ne 0x5A4D) { throw "Invalid MZ signature: $Path" }
+              $stream.Position = 0x3C
+              $offset = $reader.ReadInt32()
+              if ($offset -lt 64 -or $offset -gt ($stream.Length - 6)) { throw "Invalid PE offset: $Path" }
+              $stream.Position = $offset
+              if ($reader.ReadUInt32() -ne 0x00004550) { throw "Invalid PE signature: $Path" }
+              if ($reader.ReadUInt16() -ne 0x8664) { throw "Expected x64 executable: $Path" }
+            } finally { $reader.Dispose() }
+          }
+          foreach ($path in @(
+            (Join-Path $out 'SanaDesk-Server.exe'),
+            (Join-Path $out 'bin\SanaDesk-ID.exe'),
+            (Join-Path $out 'bin\SanaDesk-Relay.exe'),
+            (Join-Path $out 'service\nssm.exe')
+          )) { Assert-X64Pe $path }
+
+          $hashLines = @()
+          Get-ChildItem -LiteralPath $out -File -Recurse | Sort-Object FullName | ForEach-Object {
+            $relative = $_.FullName.Substring($out.Length + 1)
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $hashLines += "$hash  $relative"
+          }
+          $hashLines | Set-Content -LiteralPath (Join-Path $out 'SHA256.txt') -Encoding ascii
+
+          Compress-Archive -Path (Join-Path $out '*') -DestinationPath (Join-Path $env:GITHUB_WORKSPACE 'artifacts\SanaDesk-Server-Windows-x64.zip') -CompressionLevel Optimal -Force
+
+      - name: Upload SanaDesk server and original desktop UI
+        uses: actions/upload-artifact@v4
+        with:
+          name: SanaDesk-Server-Windows-x64
+          path: artifacts\SanaDesk-Server-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
+, 'version = 3', 1)
+          [System.IO.File]::WriteAllText((Resolve-Path -LiteralPath $lockPath), $lockText, [System.Text.UTF8Encoding]::new($false))
+          rustup run nightly-2023-06-27 cargo build --release --target=x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw 'Upstream Tauri desktop UI compilation failed' }
           $manager = 'target\x86_64-pc-windows-msvc\release\sanadesk_server.exe'
           if (!(Test-Path -LiteralPath $manager)) { throw "SanaDesk desktop UI executable was not generated: $manager" }
