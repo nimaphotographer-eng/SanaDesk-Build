@@ -25,6 +25,8 @@ jobs:
     steps:
       - name: Checkout SanaDesk build scripts
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Clone pinned RustDesk source
         shell: bash
@@ -83,13 +85,51 @@ jobs:
             source/flutter/macos/Runner/bridge_generated.h
             source/flutter/ios/Runner/bridge_generated.h
 
+  build-topmost-window:
+    name: Build RustDesk temporary topmost-window helper
+    runs-on: windows-2022
+    steps:
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce
+
+      - name: Download pinned helper source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $commit = 'ecd8d6a139eee76845ea66423fb739af450fda90'
+          git clone https://github.com/rustdesk-org/RustDeskTempTopMostWindow RustDeskTempTopMostWindow
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to clone RustDeskTempTopMostWindow' }
+          git -C RustDeskTempTopMostWindow checkout $commit
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to checkout pinned topmost-window source' }
+          $actual = (git -C RustDeskTempTopMostWindow rev-parse HEAD).Trim()
+          if ($actual -ne $commit) { throw "Unexpected topmost-window commit: $actual" }
+
+      - name: Build helper DLL
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          msbuild RustDeskTempTopMostWindow\WindowInjection\WindowInjection.vcxproj -p:Configuration=Release -p:Platform=x64 /p:TargetVersion=Windows10
+          if ($LASTEXITCODE -ne 0) { throw 'WindowInjection MSBuild failed' }
+          $dll = 'RustDeskTempTopMostWindow\WindowInjection\x64\Release\WindowInjection.dll'
+          if (-not (Test-Path $dll)) { throw "Expected helper DLL was not produced: $dll" }
+          if ((Get-Item $dll).Length -lt 4096) { throw 'WindowInjection.dll is unexpectedly small' }
+
+      - name: Upload helper DLL
+        uses: actions/upload-artifact@v4
+        with:
+          name: topmostwindow-artifacts-x64
+          path: RustDeskTempTopMostWindow/WindowInjection/x64/Release/WindowInjection.dll
+          if-no-files-found: error
+          retention-days: 2
   build-windows-x64:
     name: Build SanaDesk Windows x64
     runs-on: windows-2022
-    needs: generate-bridge
+    needs: [generate-bridge, build-topmost-window]
     steps:
       - name: Checkout SanaDesk build scripts
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Clone pinned RustDesk source
         shell: pwsh
@@ -159,33 +199,50 @@ jobs:
       - name: Prepare Flutter Windows engine and SDK patch
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $flutterRoot = "${{ steps.flutter.outputs['CACHE-PATH'] }}"
-          if (-not $flutterRoot -or -not (Test-Path (Join-Path $flutterRoot 'bin\flutter.bat'))) {
-            throw "Flutter SDK output path is invalid: $flutterRoot"
-          }
+          if (-not $flutterRoot) { throw 'Flutter action did not return CACHE-PATH' }
+          $flutterRoot = [System.IO.Path]::GetFullPath($flutterRoot)
           $flutterCommand = Join-Path $flutterRoot 'bin\flutter.bat'
+          if (-not (Test-Path -LiteralPath $flutterCommand)) {
+            Write-Host "Flutter root contents:"
+            if (Test-Path -LiteralPath $flutterRoot) { Get-ChildItem -Force $flutterRoot | Format-Table Name,Mode }
+            throw "Flutter SDK is not installed at the action output path: $flutterRoot"
+          }
           $flutterBin = Join-Path $flutterRoot 'bin'
           $env:Path = "$flutterBin;$env:Path"
           $flutterBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           Write-Host "Using Flutter SDK: $flutterRoot"
-          & $flutterCommand --version
-          if ($LASTEXITCODE -ne 0) { throw 'Flutter version check failed' }
+          $flutterVersion = (& $flutterCommand --version 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "Flutter version check failed: $flutterVersion" }
+          Write-Host $flutterVersion
+          if ($flutterVersion -notmatch 'Flutter 3\.24\.5') { throw "Expected Flutter 3.24.5, got: $flutterVersion" }
           & $flutterCommand doctor -v
           if ($LASTEXITCODE -ne 0) { throw 'Flutter doctor failed' }
           & $flutterCommand precache --windows
-          if ($LASTEXITCODE -ne 0) { throw 'Flutter precache failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter precache --windows failed' }
           $engineZip = Join-Path $env:RUNNER_TEMP 'windows-x64-release.zip'
           Invoke-WebRequest -Uri 'https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip' -OutFile $engineZip
           $engineHash = (Get-FileHash $engineZip -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($engineHash -ne 'ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e') { throw "Flutter engine SHA256 mismatch: $engineHash" }
           $engineExtract = Join-Path $env:RUNNER_TEMP 'windows-x64-release'
+          if (Test-Path $engineExtract) { Remove-Item $engineExtract -Recurse -Force }
           Expand-Archive -Path $engineZip -DestinationPath $engineExtract -Force
           $engineTarget = Join-Path $flutterRoot 'bin\cache\artifacts\engine\windows-x64-release'
           New-Item -ItemType Directory -Force -Path $engineTarget | Out-Null
           Copy-Item -Path (Join-Path $engineExtract '*') -Destination $engineTarget -Recurse -Force
+          if (-not (Get-ChildItem -LiteralPath $engineTarget -Recurse -File | Select-Object -First 1)) { throw 'RustDesk Windows engine archive extracted no files' }
+          $patch = Join-Path $env:GITHUB_WORKSPACE 'source\.github\patches\flutter_3.24.4_dropdown_menu_enableFilter.diff'
+          if (-not (Test-Path -LiteralPath $patch)) { throw "Flutter SDK patch is missing: $patch" }
           Push-Location $flutterRoot
-          git apply --whitespace=nowarn "$env:GITHUB_WORKSPACE\source\.github\patches\flutter_3.24.4_dropdown_menu_enableFilter.diff"
-          Pop-Location
+          try {
+            git apply --check --whitespace=nowarn $patch
+            if ($LASTEXITCODE -ne 0) { throw 'Flutter SDK patch pre-check failed' }
+            git apply --whitespace=nowarn $patch
+            if ($LASTEXITCODE -ne 0) { throw 'Flutter SDK patch application failed' }
+          } finally {
+            Pop-Location
+          }
       - name: Get locked Flutter packages
         working-directory: source/flutter
         shell: pwsh
@@ -197,29 +254,47 @@ jobs:
         working-directory: source
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           python build.py --portable --flutter --skip-portable-pack --hwcodec --vram
           if ($LASTEXITCODE -ne 0) { throw 'RustDesk build.py failed' }
           $release = Join-Path $env:GITHUB_WORKSPACE 'source\flutter\build\windows\x64\runner\Release'
           if (-not (Test-Path (Join-Path $release 'rustdesk.exe'))) { throw "Build output missing: $release\rustdesk.exe" }
           if (Test-Path 'rustdesk') { Remove-Item 'rustdesk' -Recurse -Force }
           Copy-Item $release 'rustdesk' -Recurse
+          $required = @('rustdesk\rustdesk.exe', 'rustdesk\flutter_windows.dll', 'rustdesk\dylib_virtual_display.dll', 'rustdesk\data\icudtl.dat')
+          $missing = @($required | Where-Object { -not (Test-Path -LiteralPath $_) })
+          if ($missing.Count -gt 0) { throw ('Required Windows runtime files are missing: ' + ($missing -join ', ')) }
+      - name: Download official temporary topmost-window helper
+        uses: actions/download-artifact@v4
+        with:
+          name: topmostwindow-artifacts-x64
+          path: source/rustdesk
 
+      - name: Verify temporary topmost-window helper
+        shell: pwsh
+        run: |
+          $dll = Join-Path $env:GITHUB_WORKSPACE 'source\rustdesk\WindowInjection.dll'
+          if (-not (Test-Path -LiteralPath $dll)) { throw "WindowInjection.dll missing from package directory: $dll" }
       - name: Add official virtual display support files
         working-directory: source
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $zip = Join-Path $env:RUNNER_TEMP 'usbmmidd_v2.zip'
           Invoke-WebRequest -Uri 'https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip' -OutFile $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($hash -ne '629b51e9944762bae73948171c65d09a79595cf4c771a82ebc003fbba5b24f51') { throw "Virtual display archive SHA256 mismatch: $hash" }
           $extract = Join-Path $env:RUNNER_TEMP 'usbmmidd_v2'
+          if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }
           Expand-Archive $zip -DestinationPath $extract -Force
           Remove-Item (Join-Path $extract 'Win32') -Recurse -Force -ErrorAction SilentlyContinue
           Remove-Item (Join-Path $extract 'deviceinstaller64.exe') -Force -ErrorAction SilentlyContinue
           Remove-Item (Join-Path $extract 'deviceinstaller.exe') -Force -ErrorAction SilentlyContinue
           Remove-Item (Join-Path $extract 'usbmmidd.bat') -Force -ErrorAction SilentlyContinue
-          Copy-Item $extract 'rustdesk\usbmmidd_v2' -Recurse -Force
-
+          $displayDest = Join-Path $env:GITHUB_WORKSPACE 'source\rustdesk\usbmmidd_v2'
+          New-Item -ItemType Directory -Force -Path $displayDest | Out-Null
+          Get-ChildItem -LiteralPath $extract -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $displayDest -Recurse -Force }
+          if (-not (Get-ChildItem -LiteralPath $displayDest -Recurse -File | Select-Object -First 1)) { throw 'Virtual display support archive extracted no files' }
       - name: Add official printer support files
         working-directory: source
         shell: pwsh
@@ -241,24 +316,46 @@ jobs:
           Copy-Item (Join-Path $driverExtract 'rustdesk_printer_driver_v4-1.4') 'rustdesk\drivers\RustDeskPrinterDriver' -Recurse -Force
           Copy-Item (Join-Path $adapterExtract 'printer_driver_adapter.dll') 'rustdesk\printer_driver_adapter.dll' -Force
 
+      - name: Prepare Windows packer manifest
+        working-directory: source
+        shell: bash
+        run: |
+          sed -i '/dpiAware/d' res/manifest.xml
       - name: Build self-extracting SanaDesk package
         working-directory: source
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           python -m pip install --only-binary=:all: --require-hashes -r .github\requirements\portable-pack.txt
           if ($LASTEXITCODE -ne 0) { throw 'Portable packer Python dependencies failed' }
           Push-Location libs\portable
-          python generate.py -f ..\..\rustdesk\ -e rustdesk.exe
-          if ($LASTEXITCODE -ne 0) { throw 'Portable self-extractor generation failed' }
-          Pop-Location
+          try {
+            python generate.py -f ..\..\rustdesk\ -o . -e ..\..\rustdesk\rustdesk.exe
+            if ($LASTEXITCODE -ne 0) { throw 'Portable self-extractor generation failed' }
+          } finally {
+            Pop-Location
+          }
           $packer = 'target\release\rustdesk-portable-packer.exe'
           if (-not (Test-Path $packer)) { throw "Portable packer not found: $packer" }
           New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\artifacts" | Out-Null
-          Copy-Item $packer "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-1.5.5-x64.exe" -Force
-          Compress-Archive -Path 'rustdesk\*' -DestinationPath "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-1.5.5-x64-Portable.zip" -CompressionLevel Optimal -Force
-          Get-FileHash "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-1.5.5-x64.exe" -Algorithm SHA256 | Format-List | Out-File "$env:GITHUB_WORKSPACE\artifacts\SHA256.txt"
-          Get-FileHash "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-1.5.5-x64-Portable.zip" -Algorithm SHA256 | Format-List | Out-File "$env:GITHUB_WORKSPACE\artifacts\SHA256.txt" -Append
-
+          $installerPath = "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-1.5.5-x64.exe"
+          $portableZip = "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-1.5.5-x64-Portable.zip"
+          Copy-Item $packer $installerPath -Force
+          Compress-Archive -Path 'rustdesk\*' -DestinationPath $portableZip -CompressionLevel Optimal -Force
+          if (-not (Test-Path $installerPath) -or (Get-Item $installerPath).Length -lt 1048576) { throw 'Self-extracting SanaDesk executable is missing or unexpectedly small' }
+          if (-not (Test-Path $portableZip) -or (Get-Item $portableZip).Length -lt 1048576) { throw 'SanaDesk portable ZIP is missing or unexpectedly small' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($portableZip)
+          try {
+            $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\\', '/') })
+            foreach ($requiredEntry in @('rustdesk.exe', 'WindowInjection.dll', 'flutter_windows.dll', 'dylib_virtual_display.dll', 'data/icudtl.dat', 'printer_driver_adapter.dll')) {
+              if ($entries -notcontains $requiredEntry) { throw "Portable ZIP is missing required file: $requiredEntry" }
+            }
+          } finally {
+            $archive.Dispose()
+          }
+          Get-FileHash $installerPath -Algorithm SHA256 | Format-List | Out-File "$env:GITHUB_WORKSPACE\artifacts\SHA256.txt"
+          Get-FileHash $portableZip -Algorithm SHA256 | Format-List | Out-File "$env:GITHUB_WORKSPACE\artifacts\SHA256.txt" -Append
       - name: Upload SanaDesk build artifacts
         uses: actions/upload-artifact@v4
         with:
