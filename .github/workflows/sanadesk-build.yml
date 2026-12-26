@@ -217,14 +217,27 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $flutterRoot = "${{ steps.flutter.outputs['CACHE-PATH'] }}"
-          if (-not $flutterRoot) { throw 'Flutter action did not return CACHE-PATH' }
+          # subosito/flutter-action exposes CACHE-PATH as the parent cache folder,
+          # while FLUTTER_ROOT points to the actual SDK folder ending in "\\flutter".
+          $flutterRoot = $env:FLUTTER_ROOT
+          if (-not $flutterRoot) { $flutterRoot = "${{ steps.flutter.outputs['CACHE-PATH'] }}" }
+          if (-not $flutterRoot) { throw 'Flutter action did not provide FLUTTER_ROOT or CACHE-PATH' }
           $flutterRoot = [System.IO.Path]::GetFullPath($flutterRoot)
           $flutterCommand = Join-Path $flutterRoot 'bin\flutter.bat'
           if (-not (Test-Path -LiteralPath $flutterCommand)) {
-            Write-Host "Flutter root contents:"
+            $nestedFlutterRoot = Join-Path $flutterRoot 'flutter'
+            $nestedFlutterCommand = Join-Path $nestedFlutterRoot 'bin\flutter.bat'
+            if (Test-Path -LiteralPath $nestedFlutterCommand) {
+              $flutterRoot = $nestedFlutterRoot
+              $flutterCommand = $nestedFlutterCommand
+            }
+          }
+          if (-not (Test-Path -LiteralPath $flutterCommand)) {
+            Write-Host "Resolved Flutter root: $flutterRoot"
+            Write-Host "FLUTTER_ROOT environment: $env:FLUTTER_ROOT"
+            Write-Host "Flutter cache-path output: ${{ steps.flutter.outputs['CACHE-PATH'] }}"
             if (Test-Path -LiteralPath $flutterRoot) { Get-ChildItem -Force $flutterRoot | Format-Table Name,Mode }
-            throw "Flutter SDK is not installed at the action output path: $flutterRoot"
+            throw "Flutter SDK bin\\flutter.bat was not found under the resolved SDK path: $flutterRoot"
           }
           $flutterBin = Join-Path $flutterRoot 'bin'
           $env:Path = "$flutterBin;$env:Path"
