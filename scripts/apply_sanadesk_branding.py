@@ -678,26 +678,7 @@ replace_exact(
 )
 
 # Verification: fail CI if login/account navigation or old About text survives.
-checks.update({
-    "Core account feature disabled": re.search(
-        r"pub fn is_disable_account\(\) -> bool\s*\{\s*true\s*\}",
-        read_text("libs/hbb_common/src/config.rs"),
-    ) is not None,
-    "Flutter Account tab removed": "SettingsTabKey.account" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
-    "Flutter Account panel removed": "class _Account" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
-    "Flutter login refresh disabled": "if (bind.isDisableAccount()) return;" in read_text("flutter/lib/models/user_model.dart"),
-    "Address book/group tabs require no login": "!(bind.isDisableAb() || bind.isDisableAccount())" in read_text("flutter/lib/models/peer_tab_model.dart") and "!(bind.isDisableGroupPanel() || bind.isDisableAccount())" in read_text("flutter/lib/models/peer_tab_model.dart"),
-    "Connection notes gated with account disabled": "if (isDefaultConn && !bind.isDisableAccount())" in read_text("flutter/lib/common/widgets/toolbar.dart"),
-    "Flutter Home Powered-by link removed": "loadPowered(context)" not in read_text("flutter/lib/desktop/pages/desktop_home_page.dart"),
-    "Sciter Home Powered-by link removed": "#powered-by" not in read_text("src/ui/index.tis") and "powered_by_me" not in read_text("src/ui/index.tis"),
-    "Flutter About opens Support": "launchUrlString('" + support_url + "')" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart") and "translate('Support')" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
-    "Sciter About opens Support": "url='" + support_url + "'" in read_text("src/ui/index.tis") and 'translate("Support")' in read_text("src/ui/index.tis"),
-    "Privacy label removed": "Privacy Statement" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart") and "Privacy Statement" not in read_text("src/ui/index.tis"),
-    "Copyright updated": "Copyright SanacoSoft 2026" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart") and "Copyright SanacoSoft 2026" in read_text("src/ui/index.tis"),
-    "Slogan updated": all("Made with ♥" in p.read_text(encoding="utf-8") for p in (ROOT / "src/lang").rglob("*.rs") if '("Slogan_tip",' in p.read_text(encoding="utf-8")),
-    "Language switch retained x86": "class Languages: Reactor.Component" in read_text("src/ui/index.tis"),
-    "Language switch retained x64": "Widget language()" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
-})
+
 
 # Fail the build rather than silently ship a mixed-branded or incorrectly locked package.
 checks = {
@@ -723,6 +704,26 @@ checks = {
     ),
     "SanaDesk APP_NAME": 'RwLock::new("SanaDesk".to_owned())' in config,
 }
+checks.update({
+    "Core account feature disabled": re.search(
+        r"pub fn is_disable_account\(\) -> bool\s*\{\s*true\s*\}",
+        read_text("libs/hbb_common/src/config.rs"),
+    ) is not None,
+    "Flutter Account tab removed": "SettingsTabKey.account" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
+    "Flutter Account panel removed": "class _Account" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
+    "Flutter login refresh disabled": "if (bind.isDisableAccount()) return;" in read_text("flutter/lib/models/user_model.dart"),
+    "Address book/group tabs require no login": "!(bind.isDisableAb() || bind.isDisableAccount())" in read_text("flutter/lib/models/peer_tab_model.dart") and "!(bind.isDisableGroupPanel() || bind.isDisableAccount())" in read_text("flutter/lib/models/peer_tab_model.dart"),
+    "Connection notes gated with account disabled": "if (isDefaultConn && !bind.isDisableAccount())" in read_text("flutter/lib/common/widgets/toolbar.dart"),
+    "Flutter Home Powered-by link removed": "loadPowered(context)" not in read_text("flutter/lib/desktop/pages/desktop_home_page.dart"),
+    "Sciter Home Powered-by link removed": "#powered-by" not in read_text("src/ui/index.tis") and "powered_by_me" not in read_text("src/ui/index.tis"),
+    "Flutter About opens Support": "launchUrlString('" + support_url + "')" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart") and "translate('Support')" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
+    "Sciter About opens Support": "url='" + support_url + "'" in read_text("src/ui/index.tis") and 'translate("Support")' in read_text("src/ui/index.tis"),
+    "Privacy label removed": "Privacy Statement" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart") and "Privacy Statement" not in read_text("src/ui/index.tis"),
+    "Copyright updated": "Copyright SanacoSoft 2026" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart") and "Copyright SanacoSoft 2026" in read_text("src/ui/index.tis"),
+    "Slogan updated": all("Made with ♥" in p.read_text(encoding="utf-8") for p in (ROOT / "src/lang").rglob("*.rs") if '("Slogan_tip",' in p.read_text(encoding="utf-8")),
+    "Language switch retained x86": "class Languages: Reactor.Component" in read_text("src/ui/index.tis"),
+    "Language switch retained x64": "Widget language()" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
+})
 if not all(checks.values()):
     raise SystemExit("SanaDesk validation failed: " + repr(checks))
 print(f"SUCCESS: SanaDesk branding and user settings patched; test server={SERVER_ENDPOINT}.")
