@@ -493,6 +493,212 @@ replace_exact(
     'const String kEnvPortableExecutable = "SANADESK_APPNAME";',
 )
 
+
+# SanaDesk release policy: no account/login-dependent features in either UI.
+# This is set in the shared core config so Flutter and Sciter see the same policy.
+replace_exact(
+    "libs/hbb_common/src/config.rs",
+    """pub fn is_disable_account() -> bool {
+    is_some_hard_opton("disable-account")
+}
+""",
+    """pub fn is_disable_account() -> bool {
+    true
+}
+""",
+)
+
+# Remove the Account page and its routing completely from the Flutter desktop UI.
+desktop_settings = read_text("flutter/lib/desktop/pages/desktop_setting_page.dart")
+for old, new in (
+    ("  account,\n", ""),
+    ("    if (!bind.isDisableAccount()) SettingsTabKey.account,\n", ""),
+    ("""        case SettingsTabKey.account:
+          settingTabs.add(
+              _TabInfo(tab, 'Account', Icons.person_outline, Icons.person));
+          break;
+""", ""),
+    ("""        case SettingsTabKey.account:
+          children.add(const _Account());
+          break;
+""", ""),
+):
+    count = desktop_settings.count(old)
+    if count != 1:
+        raise SystemExit(f"ERROR: Flutter Account navigation patch expected one match, got {count}: {old!r}")
+    desktop_settings = desktop_settings.replace(old, new, 1)
+account_widget_pattern = re.compile(
+    r"\nclass _Account extends StatefulWidget\s*\{.*?(?=\nclass _Printer extends StatefulWidget)",
+    re.DOTALL,
+)
+desktop_settings, account_widget_count = account_widget_pattern.subn("", desktop_settings, count=1)
+if account_widget_count != 1:
+    raise SystemExit("ERROR: could not remove the Flutter Account settings widget")
+write_text("flutter/lib/desktop/pages/desktop_setting_page.dart", desktop_settings)
+
+# Remove the Powered by link from the Home pane in both desktop interfaces.
+replace_exact(
+    "flutter/lib/desktop/pages/desktop_home_page.dart",
+    """      if (bind.isCustomClient())
+        Align(
+          alignment: Alignment.center,
+          child: loadPowered(context),
+        ),
+""",
+    "",
+)
+replace_exact(
+    "src/ui/index.tis",
+    """                        {is_custom_client && handler.get_builtin_option("hide-powered-by-me") != "Y" ? <div .link #powered-by style="opacity:0.5;font-size:0.8em;text-decoration:underline">{translate('powered_by_me')}</div> : ""}
+""",
+    "",
+)
+replace_exact(
+    "src/ui/index.tis",
+    """event click $(#powered-by) {
+    handler.open_url("https://sanacosoft.com/");
+}
+
+""",
+    "",
+)
+
+# Replace the About-page privacy link with the SanacoSoft support destination.
+support_url = "https://sanacosoft.com/%d9%85%d8%b1%da%a9%d8%b2-%d9%be%d8%b4%d8%aa%db%8c%d8%a8%d8%a7%d9%86%db%8c/"
+replace_exact(
+    "flutter/lib/desktop/pages/desktop_setting_page.dart",
+    """              InkWell(
+                  onTap: () {
+                    launchUrlString('https://sanacosoft.com/');
+                  },
+                  child: Text(
+                    translate('Privacy Statement'),
+                    style: linkStyle,
+                  ).marginSymmetric(vertical: 4.0)),
+""",
+    """              InkWell(
+                  onTap: () {
+                    launchUrlString('""" + support_url + """');
+                  },
+                  child: Text(
+                    translate('Support'),
+                    style: linkStyle,
+                  ).marginSymmetric(vertical: 4.0)),
+""",
+)
+replace_exact(
+    "src/ui/index.tis",
+    """            <div .link .custom-event url='https://sanacosoft.com/'>" + translate("Privacy Statement") + "</div> \\
+""",
+    """            <div .link .custom-event url='""" + support_url + """'>" + translate("Support") + "</div> \\
+""",
+)
+
+# Exact company copyright text and the short requested slogan.
+replace_exact(
+    "flutter/lib/desktop/pages/desktop_setting_page.dart",
+    """'Copyright © \${DateTime.now().toString().substring(0, 4)} Purslane Tech Pte. Ltd.\\n$license',""",
+    """'Copyright SanacoSoft 2026\\n$license',""",
+)
+replace_exact(
+    "src/ui/index.tis",
+    "Copyright &copy; 2026 Purslane Tech Pte. Ltd.",
+    "Copyright SanacoSoft 2026",
+)
+for p in (ROOT / "src/lang").rglob("*.rs"):
+    data = p.read_text(encoding="utf-8")
+    updated, count = re.subn(
+        r'(\("Slogan_tip",\s*")[^"]*("\),)',
+        r"\1Made with ♥\2",
+        data,
+    )
+    if updated != data:
+        p.write_text(updated, encoding="utf-8", newline="")
+
+# Add the localized support label and remove the obsolete privacy label.
+en_lang = read_text("src/lang/en.rs")
+if '("Support",' not in en_lang:
+    en_lang, count = re.subn(
+        r'(\("Slogan_tip",\s*"Made with ♥"\),)',
+        r'\1\n        ("Support", "Support"),',
+        en_lang,
+        count=1,
+    )
+    if count != 1:
+        raise SystemExit("ERROR: could not add the English Support translation")
+write_text("src/lang/en.rs", en_lang)
+
+fa_lang = read_text("src/lang/fa.rs")
+if '("Support",' not in fa_lang:
+    fa_lang, count = re.subn(
+        r'(\("Website",\s*"[^"]*"\),)',
+        r'\1\n        ("Support", "با پشتیبانی"),',
+        fa_lang,
+        count=1,
+    )
+    if count != 1:
+        raise SystemExit("ERROR: could not add the Persian Support translation")
+write_text("src/lang/fa.rs", fa_lang)
+
+for p in (ROOT / "src/lang").rglob("*.rs"):
+    data = p.read_text(encoding="utf-8")
+    updated = re.sub(r'^\s*\("Privacy Statement",.*\n', "", data, flags=re.MULTILINE)
+    if updated != data:
+        p.write_text(updated, encoding="utf-8", newline="")
+
+# The old footer helper must no longer render or open the vendor/powered-by link.
+replace_exact(
+    "flutter/lib/common.dart",
+    """Widget loadPowered(BuildContext context) {
+  if (bind.mainGetBuildinOption(key: "hide-powered-by-me") == 'Y') {
+    return SizedBox.shrink();
+  }
+  return MouseRegion(
+    cursor: SystemMouseCursors.click,
+    child: GestureDetector(
+      onTap: () {
+        launchUrl(Uri.parse('https://sanacosoft.com/'));
+      },
+      child: Opacity(
+          opacity: 0.5,
+          child: Text(
+            translate("powered_by_me"),
+            overflow: TextOverflow.clip,
+            style: Theme.of(context)
+                .textTheme
+                .bodySmall
+                ?.copyWith(fontSize: 9, decoration: TextDecoration.underline),
+          )),
+    ),
+  ).marginOnly(top: 6);
+}
+""",
+    """Widget loadPowered(BuildContext context) => const SizedBox.shrink();
+""",
+)
+
+# Verification: fail CI if login/account navigation or old About text survives.
+checks.update({
+    "Core account feature disabled": re.search(
+        r"pub fn is_disable_account\(\) -> bool\s*\{\s*true\s*\}",
+        read_text("libs/hbb_common/src/config.rs"),
+    ) is not None,
+    "Flutter Account tab removed": "SettingsTabKey.account" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
+    "Flutter Account panel removed": "class _Account" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
+    "Flutter login refresh disabled": "if (bind.isDisableAccount()) return;" in read_text("flutter/lib/models/user_model.dart"),
+    "Address book/group tabs require no login": "!(bind.isDisableAb() || bind.isDisableAccount())" in read_text("flutter/lib/models/peer_tab_model.dart") and "!(bind.isDisableGroupPanel() || bind.isDisableAccount())" in read_text("flutter/lib/models/peer_tab_model.dart"),
+    "Connection notes gated with account disabled": "if (isDefaultConn && !bind.isDisableAccount())" in read_text("flutter/lib/common/widgets/toolbar.dart"),
+    "Flutter Home Powered-by link removed": "loadPowered(context)" not in read_text("flutter/lib/desktop/pages/desktop_home_page.dart"),
+    "Sciter Home Powered-by link removed": "#powered-by" not in read_text("src/ui/index.tis") and "powered_by_me" not in read_text("src/ui/index.tis"),
+    "Flutter About opens Support": "launchUrlString('" + support_url + "')" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart") and "translate('Support')" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
+    "Sciter About opens Support": "url='" + support_url + "'" in read_text("src/ui/index.tis") and 'translate("Support")' in read_text("src/ui/index.tis"),
+    "Privacy label removed": "Privacy Statement" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart") and "Privacy Statement" not in read_text("src/ui/index.tis"),
+    "Copyright updated": "Copyright SanacoSoft 2026" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart") and "Copyright SanacoSoft 2026" in read_text("src/ui/index.tis"),
+    "Slogan updated": all("Made with ♥" in p.read_text(encoding="utf-8") for p in (ROOT / "src/lang").rglob("*.rs") if '("Slogan_tip",' in p.read_text(encoding="utf-8")),
+    "Language switch retained x86": "class Languages: Reactor.Component" in read_text("src/ui/index.tis"),
+    "Language switch retained x64": "Widget language()" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
+})
+
 # Fail the build rather than silently ship a mixed-branded or incorrectly locked package.
 checks = {
     "Flutter exe": 'set(BINARY_NAME "SanaDesk")' in read_text("flutter/windows/CMakeLists.txt"),
