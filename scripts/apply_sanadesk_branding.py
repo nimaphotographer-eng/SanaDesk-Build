@@ -660,7 +660,7 @@ checks.update({
     "Flutter Home Powered-by link removed": "loadPowered(context)" not in read_text("flutter/lib/desktop/pages/desktop_home_page.dart"),
     "Sciter Home Powered-by link removed": "#powered-by" not in read_text("src/ui/index.tis") and "powered_by_me" not in read_text("src/ui/index.tis"),
     "Flutter Home logo enlarged": "maxWidth: 360, maxHeight: 100" in read_text("flutter/lib/common.dart"),
-    "Flutter logo source enlarged": '("flutter/assets/logo.png", 120)' in read_text("scripts/apply_sanadesk_branding.py"),
+    "Flutter logo source enlarged": '("flutter/assets/logo.png", 120)' in Path(__file__).read_text(encoding="utf-8"),
     "Sciter Home logo added": 'src="res/logo-header.svg"' in read_text("src/ui/index.tis"),
     "Flutter About opens Support": "launchUrlString('" + support_url + "')" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart") and "translate('Support')" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
     "Sciter About opens Support": "url='" + support_url + "'" in read_text("src/ui/index.tis") and 'translate("Support")' in read_text("src/ui/index.tis"),
