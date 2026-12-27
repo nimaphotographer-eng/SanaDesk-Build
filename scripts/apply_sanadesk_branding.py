@@ -580,7 +580,7 @@ replace_exact(
 # Exact company copyright text and the short requested slogan.
 replace_exact(
     "flutter/lib/desktop/pages/desktop_setting_page.dart",
-    """'Copyright © \${DateTime.now().toString().substring(0, 4)} Purslane Tech Pte. Ltd.\\n$license',""",
+    """'Copyright © ${DateTime.now().toString().substring(0, 4)} Purslane Tech Pte. Ltd.\\n$license',""",
     """'Copyright SanacoSoft 2026\\n$license',""",
 )
 replace_exact(
