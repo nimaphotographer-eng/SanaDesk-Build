@@ -577,7 +577,7 @@ replace_exact(
 """,
 )
 
-# Exact company copyright text and the short requested slogan.
+# Apply only the two requested text changes: Support label and copyright.
 replace_exact(
     "flutter/lib/desktop/pages/desktop_setting_page.dart",
     """'Copyright © ${DateTime.now().toString().substring(0, 4)} Purslane Tech Pte. Ltd.\\n$license',""",
@@ -588,21 +588,12 @@ replace_exact(
     "Copyright &copy; 2026 Purslane Tech Pte. Ltd.",
     "Copyright SanacoSoft 2026",
 )
-for p in (ROOT / "src/lang").rglob("*.rs"):
-    data = p.read_text(encoding="utf-8")
-    updated, count = re.subn(
-        r'(\("Slogan_tip",\s*")[^"]*("\),)',
-        r"\1Made with ♥\2",
-        data,
-    )
-    if updated != data:
-        p.write_text(updated, encoding="utf-8", newline="")
 
 # Add the localized support label and remove the obsolete privacy label.
 en_lang = read_text("src/lang/en.rs")
 if '("Support",' not in en_lang:
     en_lang, count = re.subn(
-        r'(\("Slogan_tip",\s*"Made with ♥"\),)',
+        r'(\("Slogan_tip",\s*"[^"]*"\),)',
         r'\1\n        ("Support", "Support"),',
         en_lang,
         count=1,
@@ -615,7 +606,7 @@ fa_lang = read_text("src/lang/fa.rs")
 if '("Support",' not in fa_lang:
     fa_lang, count = re.subn(
         r'(\("Website",\s*"[^"]*"\),)',
-        r'\1\n        ("Support", "با پشتیبانی"),',
+        r'\1\n        ("Support", "پشتیبانی"),',
         fa_lang,
         count=1,
     )
@@ -623,11 +614,6 @@ if '("Support",' not in fa_lang:
         raise SystemExit("ERROR: could not add the Persian Support translation")
 write_text("src/lang/fa.rs", fa_lang)
 
-for p in (ROOT / "src/lang").rglob("*.rs"):
-    data = p.read_text(encoding="utf-8")
-    updated = re.sub(r'^\s*\("Privacy Statement",.*\n', "", data, flags=re.MULTILINE)
-    if updated != data:
-        p.write_text(updated, encoding="utf-8", newline="")
 
 # Verification: fail CI if login/account navigation or old About text survives.
 
@@ -666,7 +652,6 @@ checks.update({
     "Sciter About opens Support": "url='" + support_url + "'" in read_text("src/ui/index.tis") and 'translate("Support")' in read_text("src/ui/index.tis"),
     "Privacy label removed": "Privacy Statement" not in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart") and "Privacy Statement" not in read_text("src/ui/index.tis"),
     "Copyright updated": "Copyright SanacoSoft 2026" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart") and "Copyright SanacoSoft 2026" in read_text("src/ui/index.tis"),
-    "Slogan updated": all("Made with ♥" in p.read_text(encoding="utf-8") for p in (ROOT / "src/lang").rglob("*.rs") if '("Slogan_tip",' in p.read_text(encoding="utf-8")),
     "Language switch retained x86": "class Languages: Reactor.Component" in read_text("src/ui/index.tis"),
     "Language switch retained x64": "Widget language()" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
     "Account policy left untouched": "pub fn is_disable_account() -> bool {\n    is_some_hard_opton(\"disable-account\")\n}" in read_text("libs/hbb_common/src/config.rs"),
