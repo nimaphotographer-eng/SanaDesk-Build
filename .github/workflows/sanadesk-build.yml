@@ -358,10 +358,15 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          choco install innosetup --version=6.2.2 --yes --no-progress
-          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup 6.2.2 installation failed' }
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          if (!(Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler was not found: $iscc" }
+          if (-not (Test-Path -LiteralPath $iscc)) {
+            Write-Host 'Inno Setup 6 is not preinstalled; installing it now.'
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          if (-not (Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler was not found: $iscc" }
+          $innoVersion = (Get-Item -LiteralPath $iscc).VersionInfo.FileVersion
+          Write-Host "Using Inno Setup compiler version $innoVersion"
 
       - name: Build self-extracting SanaDesk package
         working-directory: source
