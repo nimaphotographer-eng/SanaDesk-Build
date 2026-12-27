@@ -237,9 +237,23 @@ jobs:
           Copy-Item (Join-Path $source 'LICENSE') (Join-Path $out 'LICENSE') -Force
           Copy-Item 'server-gui\README.txt' (Join-Path $out 'README.txt') -Force
 
-          # Download a fixed NSSM build and verify it before including it.
+          # Prefer the official archive. If its CI host is temporarily unavailable,
+          # retrieve the same pinned archive from the moderated Chocolatey package.
           $nssmZip = Join-Path $env:RUNNER_TEMP 'nssm-2.24-101-g897c7ad.zip'
-          Invoke-WebRequest -Uri 'https://nssm.cc/ci/nssm-2.24-101-g897c7ad.zip' -OutFile $nssmZip
+          try {
+            Invoke-WebRequest -Uri 'https://nssm.cc/ci/nssm-2.24-101-g897c7ad.zip' -OutFile $nssmZip -TimeoutSec 90
+          } catch {
+            Write-Warning "Official NSSM download failed: $($_.Exception.Message). Trying the Chocolatey package mirror."
+            $nssmNupkg = Join-Path $env:RUNNER_TEMP 'NSSM-2.24.101-g897c7ad.nupkg.zip'
+            $nssmPackageDir = Join-Path $env:RUNNER_TEMP 'nssm-chocolatey-package'
+            Invoke-WebRequest -Uri 'https://community.chocolatey.org/api/v2/package/NSSM/2.24.101-g897c7ad' -OutFile $nssmNupkg -TimeoutSec 120
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to retrieve pinned NSSM package from Chocolatey' }
+            if (Test-Path -LiteralPath $nssmPackageDir) { Remove-Item -LiteralPath $nssmPackageDir -Recurse -Force }
+            Expand-Archive -LiteralPath $nssmNupkg -DestinationPath $nssmPackageDir -Force
+            $innerArchive = Get-ChildItem -LiteralPath $nssmPackageDir -Recurse -File -Filter 'nssm-2.24-101-g897c7ad.zip' | Select-Object -First 1
+            if (-not $innerArchive) { throw 'Pinned NSSM archive was not present in the Chocolatey package' }
+            Copy-Item -LiteralPath $innerArchive.FullName -Destination $nssmZip -Force
+          }
           $nssmHash = (Get-FileHash -LiteralPath $nssmZip -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($nssmHash -ne '99f5045fffbffb745d67fe3a065a953c4a3d9c253b868892d9b685b0ee7d07b8') {
             throw "NSSM SHA256 mismatch: $nssmHash"
