@@ -1,4 +1,5 @@
 name: SanaDesk Server Upstream Desktop UI x64
+# CI builds the upstream Tauri server desktop UI with SanaDesk branding and ID/Relay services.
 
 on:
   workflow_dispatch:
