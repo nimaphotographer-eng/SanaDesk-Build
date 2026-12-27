@@ -85,8 +85,6 @@ for rel, size in (
     ("flutter/assets/logo.png", 120),
     ("flutter/assets/logo_light.png", 120),
     ("flutter/assets/logo_dark.png", 120),
-    ("flutter/assets/logo_light.png", 60),
-    ("flutter/assets/logo_dark.png", 60),
     ("res/mac-tray-dark-x2.png", 64),
     ("res/mac-tray-light-x2.png", 64),
 ):
@@ -662,7 +660,7 @@ checks.update({
     "Language switch retained x86": "class Languages: Reactor.Component" in read_text("src/ui/index.tis"),
     "Language switch retained x64": "Widget language()" in read_text("flutter/lib/desktop/pages/desktop_setting_page.dart"),
     "Account policy left untouched": "pub fn is_disable_account() -> bool {\n    is_some_hard_opton(\"disable-account\")\n}" in read_text("libs/hbb_common/src/config.rs"),
-}})
+})
 if not all(checks.values()):
     raise SystemExit("SanaDesk validation failed: " + repr(checks))
 print(f"SUCCESS: SanaDesk branding and user settings patched; test server={SERVER_ENDPOINT}.")
