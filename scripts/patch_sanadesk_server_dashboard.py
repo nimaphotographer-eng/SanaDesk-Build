@@ -98,7 +98,7 @@ if 'id="sanadesk-admin-root"' not in html:
     </label>
     <button type="button" id="sd-save-relay">Save Relay host</button>
     <h4>Public key</h4>
-    <textarea id="sd-public-key" rows="2" readonly spellcheck="false">Reading public key...</textarea>
+    <input id="sd-public-key" type="text" readonly spellcheck="false" value="Reading public key..." />
     <p class="sd-help">The private key is never displayed or included in the installer.</p>
     <button type="button" id="sd-open-env">Open .env in the original editor</button>
   </section>
@@ -150,7 +150,7 @@ if "/* SanaDesk management additions" not in css:
 .sd-page th { background:#e9edf1; }
 .sd-field { display:flex; gap:10px; align-items:center; margin:8px 0; font-size:12px; flex-wrap:wrap; }
 .sd-field input { width:260px; max-width:55vw; padding:5px 7px; border:1px solid #aeb8c2; }
-#sd-public-key { display:block; width:100%; max-width:650px; border:1px solid #b8c0c8; padding:7px; background:#fff; font:12px Consolas, monospace; }
+#sd-public-key { display:block; width:100%; max-width:650px; height:30px; border:1px solid #b8c0c8; padding:7px; background:#fff; font:12px Consolas, monospace; }
 .sd-help { color:#68737e !important; font-size:11px !important; }
 #sd-message { min-height:15px; margin-top:5px; color:#2e6846; font-size:11px; }
 body.sd-admin-compact .CodeMirror, body.sd-admin-compact form { display:none !important; }
@@ -358,6 +358,7 @@ rust_check = read(desktop_path)
 for marker in (
     "<textarea></textarea>",
     "<form>",
+
     'id="sanadesk-admin-root"',
     'data-sd-page="overview"',
     'data-sd-page="services"',
@@ -373,6 +374,8 @@ for marker in ("class View", "renderEditor()", "new View();", "SanaDesk manageme
 for marker in (".CodeMirror", "form>label", "SanaDesk management additions"):
     if marker not in css_check:
         raise SystemExit(f"Original upstream CSS was not preserved: {marker}")
+if html_check.count("<textarea") != 1:
+    raise SystemExit("The original CodeMirror textarea must remain the only textarea in the upstream window markup.")
 for command in (
     "get_server_dashboard", "service_action", "save_relay_host",
     "save_server_config", "get_service_log", "open_logs_folder", "select_server_file",
