@@ -164,8 +164,16 @@ jobs:
           $lockLines[2] = 'version = 3'
           $lockText = [string]::Join([Environment]::NewLine, $lockLines)
           [System.IO.File]::WriteAllText((Resolve-Path -LiteralPath $lockPath), $lockText, [System.Text.UTF8Encoding]::new($false))
-          # value-bag alpha.9 uses TypeId constants as patterns. Rust 1.72 rejects that;
-          # 1.4.1 uses runtime TypeId comparisons and preserves the ValueBag API.
+          # log 0.4.17 hard-pins value-bag to the incompatible alpha.9 release.
+          # Update log first; 0.4.20 relaxes the dependency to value-bag ^1.4.
+          rustup run nightly-2023-06-27 cargo update -p log --precise 0.4.20
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to update log 0.4.17 to Rust-1.72-compatible log 0.4.20' }
+          $updatedLock = Get-Content -LiteralPath 'Cargo.lock' -Raw
+          if ($updatedLock -notmatch '(?s)name = "log"\r?\nversion = "0\.4\.20"') {
+            throw 'Cargo.lock does not contain the required log 0.4.20 version'
+          }
+
+          # value-bag 1.4.1 uses runtime TypeId comparisons and supports Rust 1.72.
           rustup run nightly-2023-06-27 cargo update -p value-bag --precise 1.4.1
           if ($LASTEXITCODE -ne 0) { throw 'Failed to pin the Rust-1.72-compatible value-bag 1.4.1 release' }
           $updatedLock = Get-Content -LiteralPath 'Cargo.lock' -Raw
