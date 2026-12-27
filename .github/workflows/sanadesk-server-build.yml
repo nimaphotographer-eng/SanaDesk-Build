@@ -96,11 +96,23 @@ jobs:
           Copy-Item (Join-Path $release 'hbbr.exe') (Join-Path $out 'SanaDesk-Relay.exe') -Force
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'server-source\LICENSE') (Join-Path $out 'LICENSE') -Force
 
-          # NSSM 2.24-101: official nssm.cc build; pinned by the SHA256 published
-          # in Microsoft's WinGet manifest. It wraps the console server binaries
-          # as real Windows services and supports Windows 7/Server 2008 R2 onward.
+          # NSSM 2.24-101 pinned by the WinGet manifest. Fall back to the
+          # moderated Chocolatey package if the official Jenkins host returns 5xx.
           $nssmZip = Join-Path $env:RUNNER_TEMP 'nssm-2.24-101-g897c7ad.zip'
-          Invoke-WebRequest -Uri 'https://nssm.cc/ci/nssm-2.24-101-g897c7ad.zip' -OutFile $nssmZip
+          try {
+            Invoke-WebRequest -Uri 'https://nssm.cc/ci/nssm-2.24-101-g897c7ad.zip' -OutFile $nssmZip -TimeoutSec 90
+          } catch {
+            Write-Warning "Official NSSM download failed: $($_.Exception.Message). Trying the Chocolatey package mirror."
+            $nssmNupkg = Join-Path $env:RUNNER_TEMP 'NSSM-2.24.101-g897c7ad.nupkg.zip'
+            $nssmPackageDir = Join-Path $env:RUNNER_TEMP 'nssm-chocolatey-package'
+            Invoke-WebRequest -Uri 'https://community.chocolatey.org/api/v2/package/NSSM/2.24.101-g897c7ad' -OutFile $nssmNupkg -TimeoutSec 120
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to retrieve pinned NSSM package from Chocolatey' }
+            if (Test-Path -LiteralPath $nssmPackageDir) { Remove-Item -LiteralPath $nssmPackageDir -Recurse -Force }
+            Expand-Archive -LiteralPath $nssmNupkg -DestinationPath $nssmPackageDir -Force
+            $innerArchive = Get-ChildItem -LiteralPath $nssmPackageDir -Recurse -File -Filter 'nssm-2.24-101-g897c7ad.zip' | Select-Object -First 1
+            if (-not $innerArchive) { throw 'Pinned NSSM archive was not present in the Chocolatey package' }
+            Copy-Item -LiteralPath $innerArchive.FullName -Destination $nssmZip -Force
+          }
           $nssmHash = (Get-FileHash -LiteralPath $nssmZip -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($nssmHash -ne '99f5045fffbffb745d67fe3a065a953c4a3d9c253b868892d9b685b0ee7d07b8') {
             throw "NSSM service wrapper SHA256 mismatch: $nssmHash"
