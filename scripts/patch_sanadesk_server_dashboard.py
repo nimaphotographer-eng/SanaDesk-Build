@@ -196,7 +196,7 @@ if "/* SanaDesk management extension" not in js:
         document.querySelectorAll('#sd-navigation [data-sd-page]').forEach(node => {
             node.classList.toggle('active', node.dataset.sdPage === page);
         });
-        document.body.classList.toggle('sd-admin-compact', page !== 'logs' && page !== 'settings');
+        document.body.classList.toggle('sd-admin-compact', page !== 'logs');
         document.body.classList.toggle('sd-admin-editor', page === 'logs');
         if (page === 'logs') openOriginalFile('SanaDesk-ID.out');
         refreshDashboard(true);
