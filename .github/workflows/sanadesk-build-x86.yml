@@ -205,6 +205,17 @@ jobs:
             throw 'Virtual display files were not copied into the x86 package'
           }
 
+      - name: Install Windows 7-compatible Inno Setup compiler
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install innosetup --version=6.2.2 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup 6.2.2 installation failed' }
+          $iscc = Join-Path \${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler was not found: $iscc" }
+          & $iscc /?
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compiler self-check failed' }
+
       - name: Build SanaDesk self-extracting portable executable
         working-directory: source
         shell: pwsh
@@ -228,11 +239,20 @@ jobs:
 
           $out = Join-Path $env:GITHUB_WORKSPACE 'SanaDesk-Windows-x86'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          Copy-Item -LiteralPath $packer -Destination (Join-Path $out 'SanaDesk-1.5.5-x86.exe') -Force
+          Copy-Item -LiteralPath $packer -Destination (Join-Path $out 'SanaDesk-1.5.5-x86-Portable.exe') -Force
 
           $portableZip = Join-Path $out 'SanaDesk-1.5.5-x86-Portable.zip'
           Compress-Archive -Path 'Release\*' -DestinationPath $portableZip -CompressionLevel Optimal -Force
           if (-not (Test-Path -LiteralPath $portableZip)) { throw 'Portable ZIP was not created' }
+
+          $iscc = Join-Path \${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler was not found: $iscc" }
+          & $iscc "/O$out" '/FSanaDesk-Setup-x86' '..\packaging\SanaDesk-x86.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'SanaDesk x86 Setup.exe compilation failed' }
+          $setup = Join-Path $out 'SanaDesk-Setup-x86.exe'
+          if (-not (Test-Path -LiteralPath $setup) -or (Get-Item -LiteralPath $setup).Length -lt 1048576) {
+            throw 'SanaDesk x86 installer is missing or unexpectedly small'
+          }
 
           @(
             'Product: SanaDesk'
@@ -240,9 +260,11 @@ jobs:
             'Architecture: x86 / i686-pc-windows-msvc'
             'UI: Sciter legacy interface (not Flutter)'
             "Server ID: $($env:SANADESK_SERVER_IP):9950"
-            'Relay: 192.168.20.36:9951'
+            "Relay: $($env:SANADESK_SERVER_IP):9951"
             'Public key: O6BC7iQktLTrYsCQlYx4l5AcDtYfl3gHrzFByjRDzC4='
             'Compatibility target: Windows 7 SP1 x86 and later; runtime validation on an actual Windows 7 x86 machine is still required.'
+            'Installer: SanaDesk-Setup-x86.exe (install/uninstall wizard).'
+            'Portable executable: SanaDesk-1.5.5-x86-Portable.exe (self-extracting; no installation).'
             'The portable ZIP contains the x86 client, Sciter x86 runtime and official virtual display support files.'
           ) | Set-Content -LiteralPath (Join-Path $out 'BUILD_INFO.txt') -Encoding utf8
 
@@ -264,7 +286,8 @@ jobs:
 
           Assert-X86Pe (Join-Path $env:GITHUB_WORKSPACE 'source\Release\SanaDesk.exe')
           Assert-X86Pe (Join-Path $env:GITHUB_WORKSPACE 'source\Release\sciter.dll')
-          Assert-X86Pe (Join-Path $out 'SanaDesk-1.5.5-x86.exe')
+          Assert-X86Pe (Join-Path $out 'SanaDesk-1.5.5-x86-Portable.exe')
+          Assert-X86Pe (Join-Path $out 'SanaDesk-Setup-x86.exe')
 
           $version = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $env:GITHUB_WORKSPACE 'source\Release\SanaDesk.exe'))
           if ($version.ProductName -ne 'SanaDesk') { throw "Unexpected client ProductName: $($version.ProductName)" }
@@ -285,7 +308,7 @@ jobs:
           }
 
           $hashLines = @()
-          foreach ($name in @('SanaDesk-1.5.5-x86.exe','SanaDesk-1.5.5-x86-Portable.zip','BUILD_INFO.txt')) {
+          foreach ($name in @('SanaDesk-Setup-x86.exe','SanaDesk-1.5.5-x86-Portable.exe','SanaDesk-1.5.5-x86-Portable.zip','BUILD_INFO.txt')) {
             $path = Join-Path $out $name
             $digest = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
             $hashLines += "$digest  $name"

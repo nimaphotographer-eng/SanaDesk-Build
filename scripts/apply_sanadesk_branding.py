@@ -498,16 +498,26 @@ replace_exact(
     "            constraints: BoxConstraints(maxWidth: 300, maxHeight: 60),",
     "            constraints: BoxConstraints(maxWidth: 360, maxHeight: 100),",
 )
-replace_exact(
-    "src/ui/index.tis",
-    """                    <div>
-                        <div .title style="flow:horizontal; position:relative; height:1.6em; line-height:1.6em">""",
-    """                    <div>
-                        <div style="width:*; height:72px; horizontal-align:center; margin-bottom:8px">
-                            <img src="res/logo-header.svg" style="width:220px; height:63px;"/>
-                        </div>
-                        <div .title style="flow:horizontal; position:relative; height:1.6em; line-height:1.6em">""",
+sciter_ui = read_text("src/ui/index.tis")
+home_container_pattern = re.compile(
+    r'(?m)^([ \t]*)<div \.left-pane style=\{incoming_only \? "width:\*" : ""\}>[ \t]*\r?\n([ \t]*)<div>[ \t]*\r?\n'
 )
+home_containers = list(home_container_pattern.finditer(sciter_ui))
+if len(home_containers) != 1:
+    raise SystemExit(
+        f"ERROR: expected one Sciter Home container for the logo, found {len(home_containers)}"
+    )
+home_container = home_containers[0]
+child_indent = home_container.group(2) + "    "
+logo_markup = (
+    child_indent + '<div style="width:*; height:72px; horizontal-align:center; margin-bottom:8px">\n'
+    + child_indent + '    <img src="res/logo-header.svg" style="width:220px; height:63px;"/>\n'
+    + child_indent + '</div>\n'
+)
+if 'src="res/logo-header.svg"' in sciter_ui:
+    raise SystemExit("ERROR: Sciter Home logo has already been inserted")
+sciter_ui = sciter_ui[:home_container.end()] + logo_markup + sciter_ui[home_container.end():]
+write_text("src/ui/index.tis", sciter_ui)
 
 # Remove the Powered by link from the Home pane in both desktop interfaces.
 replace_exact(

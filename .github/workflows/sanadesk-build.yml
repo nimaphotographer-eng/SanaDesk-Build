@@ -354,6 +354,15 @@ jobs:
         shell: bash
         run: |
           sed -i '/dpiAware/d' res/manifest.xml
+      - name: Install Windows 7-compatible Inno Setup compiler
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install innosetup --version=6.2.2 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup 6.2.2 installation failed' }
+          $iscc = Join-Path \${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler was not found: $iscc" }
+
       - name: Build self-extracting SanaDesk package
         working-directory: source
         shell: pwsh
@@ -371,11 +380,21 @@ jobs:
           $packer = 'target\release\rustdesk-portable-packer.exe'
           if (-not (Test-Path -LiteralPath $packer)) { throw "Portable packer not found: $packer" }
           New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\artifacts" | Out-Null
-          $installerPath = "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-1.5.5-x64.exe"
+          $portableExePath = "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-1.5.5-x64-Portable.exe"
           $portableZip = "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-1.5.5-x64-Portable.zip"
-          Copy-Item $packer $installerPath -Force
+          Copy-Item $packer $portableExePath -Force
           Compress-Archive -Path 'rustdesk\*' -DestinationPath $portableZip -CompressionLevel Optimal -Force
-          foreach ($file in @($installerPath, $portableZip)) { if (-not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -lt 1048576) { throw "Package output missing or unexpectedly small: $file" } }
+
+          $iscc = Join-Path \${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler was not found: $iscc" }
+          & $iscc "/O$env:GITHUB_WORKSPACE\artifacts" '/FSanaDesk-Setup-x64' '..\packaging\SanaDesk-x64.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'SanaDesk x64 Setup.exe compilation failed' }
+          $setupPath = "$env:GITHUB_WORKSPACE\artifacts\SanaDesk-Setup-x64.exe"
+          foreach ($file in @($setupPath, $portableExePath, $portableZip)) {
+            if (-not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -lt 1048576) {
+              throw "Package output missing or unexpectedly small: $file"
+            }
+          }
           function Assert-X64Pe([string]$Path) {
             if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Expected PE file not found: $Path" }
             $stream = [System.IO.File]::OpenRead($Path)
@@ -393,7 +412,7 @@ jobs:
               $reader.Dispose()
             }
           }
-          foreach ($pe in @('rustdesk\SanaDesk.exe', 'rustdesk\flutter_windows.dll', 'rustdesk\SanaDeskCore.dll', 'rustdesk\dylib_virtual_display.dll', 'rustdesk\WindowInjection.dll', $packer)) { Assert-X64Pe $pe }
+          foreach ($pe in @('rustdesk\SanaDesk.exe', 'rustdesk\flutter_windows.dll', 'rustdesk\SanaDeskCore.dll', 'rustdesk\dylib_virtual_display.dll', 'rustdesk\WindowInjection.dll', $portableExePath)) { Assert-X64Pe $pe }
           $versionInfo = (Get-Item 'rustdesk\SanaDesk.exe').VersionInfo
           if ($versionInfo.ProductName -ne 'SanaDesk') { throw "Wrong Windows ProductName: $($versionInfo.ProductName)" }
           if ($versionInfo.FileDescription -ne 'SanaDesk Remote Desktop') { throw "Wrong Windows FileDescription: $($versionInfo.FileDescription)" }
@@ -410,12 +429,15 @@ jobs:
           }
           @(
             'Product: SanaDesk'
+            'Installer: SanaDesk-Setup-x64.exe (install/uninstall wizard).'
+            'Portable executable: SanaDesk-1.5.5-x64-Portable.exe (self-extracting; no installation).'
             'Architecture: x64 / x86_64-pc-windows-msvc'
             "Server ID: ${env:SANADESK_SERVER_IP}:9950"
             'Relay port: 9951'
             'Public key: O6BC7iQktLTrYsCQlYx4l5AcDtYfl3gHrzFByjRDzC4='
           ) | Set-Content -LiteralPath "$env:GITHUB_WORKSPACE\artifacts\BUILD_INFO.txt" -Encoding utf8
-          Get-FileHash $installerPath -Algorithm SHA256 | Format-List | Out-File "$env:GITHUB_WORKSPACE\artifacts\SHA256.txt"
+          Get-FileHash $setupPath -Algorithm SHA256 | Format-List | Out-File "$env:GITHUB_WORKSPACE\artifacts\SHA256.txt"
+          Get-FileHash $portableExePath -Algorithm SHA256 | Format-List | Out-File "$env:GITHUB_WORKSPACE\artifacts\SHA256.txt" -Append
           Get-FileHash $portableZip -Algorithm SHA256 | Format-List | Out-File "$env:GITHUB_WORKSPACE\artifacts\SHA256.txt" -Append
       - name: Upload SanaDesk build artifacts
         uses: actions/upload-artifact@v4
