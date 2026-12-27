@@ -360,7 +360,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           choco install innosetup --version=6.2.2 --yes --no-progress
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup 6.2.2 installation failed' }
-          $iscc = Join-Path \${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (!(Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler was not found: $iscc" }
 
       - name: Build self-extracting SanaDesk package
@@ -385,7 +385,7 @@ jobs:
           Copy-Item $packer $portableExePath -Force
           Compress-Archive -Path 'rustdesk\*' -DestinationPath $portableZip -CompressionLevel Optimal -Force
 
-          $iscc = Join-Path \${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (!(Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler was not found: $iscc" }
           & $iscc "/O$env:GITHUB_WORKSPACE\artifacts" '/FSanaDesk-Setup-x64' '..\packaging\SanaDesk-x64.iss'
           if ($LASTEXITCODE -ne 0) { throw 'SanaDesk x64 Setup.exe compilation failed' }

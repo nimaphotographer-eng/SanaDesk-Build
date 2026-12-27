@@ -211,7 +211,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           choco install innosetup --version=6.2.2 --yes --no-progress
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup 6.2.2 installation failed' }
-          $iscc = Join-Path \${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (!(Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler was not found: $iscc" }
           & $iscc /?
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compiler self-check failed' }
@@ -245,7 +245,7 @@ jobs:
           Compress-Archive -Path 'Release\*' -DestinationPath $portableZip -CompressionLevel Optimal -Force
           if (-not (Test-Path -LiteralPath $portableZip)) { throw 'Portable ZIP was not created' }
 
-          $iscc = Join-Path \${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (!(Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler was not found: $iscc" }
           & $iscc "/O$out" '/FSanaDesk-Setup-x86' '..\packaging\SanaDesk-x86.iss'
           if ($LASTEXITCODE -ne 0) { throw 'SanaDesk x86 Setup.exe compilation failed' }
