@@ -1,0 +1,25 @@
+name: SanaDesk Server GUI workflow validation
+on:
+  push:
+    branches:
+      - feature/sanadesk-upstream-server-gui-v2
+  workflow_dispatch:
+jobs:
+  validate:
+    name: Validate workflow registration
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Confirm build source files exist
+        shell: pwsh
+        run: |
+          $files = @(
+            'scripts/apply_sanadesk_server_ui_branding.py',
+            'scripts/patch_sanadesk_server_dashboard.py',
+            'scripts/prepare_sanadesk_server_ui_icons.py'
+          )
+          foreach ($file in $files) {
+            if (!(Test-Path -LiteralPath $file)) { throw "Missing $file" }
+          }
+          Write-Host 'SanaDesk upstream GUI build sources are present.'
