@@ -184,7 +184,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           choco install innosetup --version=6.2.2 --yes --no-progress
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup 6.2.2 installation failed' }
-          $iscc = Join-Path \${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (!(Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler was not found: $iscc" }
 
       - name: Package SanaDesk server and graphical installer
@@ -271,7 +271,7 @@ jobs:
 
           Compress-Archive -Path (Join-Path $out '*') -DestinationPath (Join-Path $artifactDir 'SanaDesk-Server-Windows-x64.zip') -CompressionLevel Optimal -Force
 
-          $iscc = Join-Path \${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (!(Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler was not found: $iscc" }
           & $iscc "/O$artifactDir" 'server-gui\setup\SanaDesk-Server-x64.iss'
           if ($LASTEXITCODE -ne 0) { throw 'SanaDesk Server Setup.exe compilation failed' }
