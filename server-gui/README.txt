@@ -1,6 +1,18 @@
 SanaDesk Server - Upstream Tauri Desktop UI (Windows x64)
 ===========================================================
 
+INSTALLABLE SERVER
+-------------------
+Run SanaDesk-Server-Setup-x64.exe as Administrator. Setup installs the
+original SanaDesk Tauri desktop application and then registers and starts
+SanaDesk-Relay followed by SanaDesk-ID as Automatic Windows services.
+The Services page can repair, start, stop, restart or remove those services.
+
+The installer does not ship a private key. On first service startup, the
+server creates its own key pair in the permanent server directory. Uninstall
+stops/removes the Windows services and leaves generated keys and .env settings
+in place to preserve the server identity and configuration.
+
 This package builds the original desktop application from the upstream
 RustDesk Server Tauri source, at the exact pinned revision used by SanaDesk.
 The app remains a Tauri desktop application with the upstream system-tray
@@ -54,6 +66,8 @@ bin\SanaDesk-ID.exe       SanaDesk ID / rendezvous server
 bin\SanaDesk-Relay.exe    SanaDesk relay server
 service\nssm.exe          Pinned x64 NSSM Windows service wrapper
 service\run.cmd           SanaDesk service registration script
+service\install-services.cmd   Installs/starts both Windows services
+service\uninstall-services.cmd Stops/removes both Windows services
 logs\                     Service output/error logs
 SanaDesk-Icon.png         SanaDesk brand artwork
 LICENSE                   Upstream server license
@@ -62,7 +76,7 @@ SHA256.txt                SHA256 checksums for package files
 The package does not contain id_ed25519, id_ed25519.pub or .env. Existing
 server keys and environment configuration are preserved on extraction.
 
-Install / upgrade in an existing SanaDesk server folder
+Manual ZIP installation / upgrade in an existing SanaDesk server folder
 --------------------------------------------------------
 1. Keep a backup of id_ed25519, id_ed25519.pub and .env.
 2. Extract this ZIP into the existing permanent server directory (for example
